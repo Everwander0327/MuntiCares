@@ -10,7 +10,6 @@ import {
   Check,
   X,
   Timer,
-  SpinnerGap,
 } from '@phosphor-icons/react';
 import toast from 'react-hot-toast';
 import {
@@ -371,7 +370,7 @@ export default function ProviderMatchOfferOverlay() {
                       <div
                         data-testid="match-offer-progress"
                         className={`h-full w-full origin-left transition-transform duration-200 ease-fluid ${
-                          remainingSeconds <= 15 ? 'bg-danger' : 'bg-emerald-500'
+                          remainingSeconds <= 15 ? 'bg-danger dark:bg-danger-dark' : 'bg-success dark:bg-success-dark'
                         }`}
                         style={{ transform: `scaleX(${progressRatio})` }}
                       />
@@ -382,8 +381,8 @@ export default function ProviderMatchOfferOverlay() {
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-2xs font-extrabold uppercase tracking-wider">
-                              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping inline-block" aria-hidden="true" />
+                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-soft dark:bg-success-darkSoft text-success dark:text-success-dark text-2xs font-extrabold uppercase tracking-wider">
+                              <span className="w-2 h-2 rounded-full bg-success dark:bg-success-dark animate-ping inline-block" aria-hidden="true" />
                               <span>{t('provider.matching.newOfferBadge')}</span>
                             </div>
                             {liveOffers.length > 1 && (
@@ -412,7 +411,7 @@ export default function ProviderMatchOfferOverlay() {
                               seconds: remainingSeconds,
                             })}
                           </DialogDescription>
-                          <p className="text-xs font-bold text-link dark:text-primary-400 mt-0.5">
+                          <p className="text-sm font-bold text-link dark:text-primary-400 mt-0.5">
                             {t('provider.matching.durationLabel', { mins: activeOffer.duration_minutes || 30 })}
                           </p>
                         </div>
@@ -421,7 +420,7 @@ export default function ProviderMatchOfferOverlay() {
                           data-testid="match-offer-countdown"
                           className={`neu-flat-sm rounded-2xl px-3 py-2 text-center shrink-0 border ${
                             remainingSeconds <= 15
-                              ? 'border-danger/35 text-danger dark:text-red-400'
+                              ? 'border-danger/35 text-danger dark:text-danger-dark'
                               : 'border-white/75 dark:border-white/10 text-slate-900 dark:text-white'
                           }`}
                         >
@@ -456,7 +455,7 @@ export default function ProviderMatchOfferOverlay() {
                         </div>
 
                         <div className="pt-3 border-t border-slate-200/70 dark:border-white/10 flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                          <div className="w-10 h-10 rounded-xl bg-success-soft dark:bg-success-darkSoft text-success dark:text-success-dark flex items-center justify-center shrink-0">
                             <MapPin className="w-5 h-5" aria-hidden="true" />
                           </div>
                           <div className="min-w-0">
@@ -474,8 +473,8 @@ export default function ProviderMatchOfferOverlay() {
                       </div>
 
                       {/* Privacy Assurance */}
-                      <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 px-1">
-                        <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                      <div className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300 px-1">
+                        <ShieldCheck className="w-4 h-4 text-success dark:text-success-dark shrink-0 mt-0.5" aria-hidden="true" />
                         <span>{t('provider.matching.addressAfterAcceptNote')}</span>
                       </div>
 
@@ -486,14 +485,16 @@ export default function ProviderMatchOfferOverlay() {
                           disabled={Boolean(submittingAction)}
                           onClick={handleDecline}
                           data-testid="match-offer-decline"
-                          className="neu-btn min-h-[3.125rem] py-3 px-4 rounded-2xl text-sm font-extrabold text-danger dark:text-red-400 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-50"
+                          className="neu-btn min-h-[3.125rem] py-3 px-4 rounded-2xl text-sm font-extrabold text-danger dark:text-danger-dark flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-50"
                         >
-                          {submittingAction === 'decline' ? (
-                            <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />
-                          ) : (
+                          {submittingAction !== 'decline' && (
                             <X className="w-4 h-4" weight="bold" aria-hidden="true" />
                           )}
-                          <span>{t('provider.matching.declineBtn')}</span>
+                          <span>
+                            {submittingAction === 'decline'
+                              ? t('provider.matching.decliningBtn')
+                              : t('provider.matching.declineBtn')}
+                          </span>
                         </button>
 
                         <button
@@ -504,12 +505,14 @@ export default function ProviderMatchOfferOverlay() {
                           data-testid="match-offer-accept"
                           className="neu-btn-primary min-h-[3.125rem] py-3 px-4 rounded-2xl text-sm font-extrabold shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                          {submittingAction === 'accept' ? (
-                            <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />
-                          ) : (
+                          {submittingAction !== 'accept' && (
                             <Check className="w-4 h-4" weight="bold" aria-hidden="true" />
                           )}
-                          <span>{t('provider.matching.acceptBtn')}</span>
+                          <span>
+                            {submittingAction === 'accept'
+                              ? t('provider.matching.acceptingBtn')
+                              : t('provider.matching.acceptBtn')}
+                          </span>
                         </button>
                       </div>
                     </div>

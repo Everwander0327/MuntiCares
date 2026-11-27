@@ -4,7 +4,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   CheckCircle,
   WarningCircle,
-  SpinnerGap,
   Broadcast,
   ShieldCheck,
 } from '@phosphor-icons/react';
@@ -461,7 +460,7 @@ export default function AutoMatchModal({
                         : t('patient.autoMatch.modalTitle')}
                     </h2>
                   </DialogPrimitive.Title>
-                  <DialogPrimitive.Description className="text-xs text-tertiary mt-0.5 leading-snug">
+                  <DialogPrimitive.Description className="text-sm text-tertiary mt-0.5 leading-snug">
                     {activeMatch
                       ? t('patient.autoMatch.waitingSubtitle')
                       : t('patient.autoMatch.modalSubtitle')}
@@ -490,7 +489,7 @@ export default function AutoMatchModal({
                             {t('patient.providers.serviceTypeLabel')}
                           </span>
                           {selectedService && (
-                            <span className="text-2xs font-extrabold text-link dark:text-primary-400 tabular-nums">
+                            <span className="text-xs font-extrabold text-link dark:text-primary-400 tabular-nums">
                               {t('patient.providers.durationSummary', {
                                 mins: durationMinutes,
                                 count: serviceSlotsCount,
@@ -504,7 +503,7 @@ export default function AutoMatchModal({
                         {loadingServices ? (
                           <div className="h-12 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
                         ) : services.length === 0 ? (
-                          <div className="neu-inset rounded-2xl p-3 text-xs text-tertiary">
+                          <div className="neu-inset rounded-2xl p-3 text-sm text-tertiary">
                             {t('patient.autoMatch.noServicesAvailable')}
                           </div>
                         ) : (
@@ -515,14 +514,14 @@ export default function AutoMatchModal({
                               aria-expanded={openServiceMenu}
                               data-testid="auto-match-service-trigger"
                               onClick={() => setOpenServiceMenu((prev) => !prev)}
-                              className="w-full min-h-[2.75rem] neu-flat-sm rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-left transition-all cursor-pointer select-none border border-white/75 dark:border-white/10 hover:border-primary/40 dark:hover:border-primary-400/40 active:scale-[0.99]"
+                              className="w-full min-h-[2.75rem] neu-flat-sm rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-left transition-colors cursor-pointer select-none border border-white/75 dark:border-white/10 hover:border-primary/40 dark:hover:border-primary-400/40 active:scale-[0.99]"
                             >
-                              <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                              <span className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
                                 {selectedService
                                   ? translateService(selectedService)
                                   : t('patient.providers.selectServicePlaceholder')}
                               </span>
-                              <span className="text-xs font-extrabold text-link dark:text-primary-400 shrink-0 ml-2">
+                              <span className="neu-btn px-2.5 py-1.5 rounded-xl text-xs font-extrabold text-link dark:text-primary-400 shrink-0 ml-2">
                                 {openServiceMenu ? t('patient.common.close') : t('patient.providers.changeBtn')}
                               </span>
                             </button>
@@ -530,16 +529,15 @@ export default function AutoMatchModal({
                             <AnimatePresence initial={false}>
                               {openServiceMenu && (
                                 <motion.div
-                                  initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
-                                  animate={{ opacity: 1, height: 'auto' }}
-                                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                                  initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -6 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
                                   transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: [0.32, 0.72, 0, 1] }}
-                                  className="overflow-hidden"
                                 >
                                   <div
                                     role="listbox"
                                     aria-labelledby="auto-match-service-label"
-                                    className="neu-inset rounded-2xl p-1.5 space-y-1 max-h-52 overflow-y-auto no-scrollbar border border-white/60 dark:border-white/10"
+                                    className="neu-inset rounded-2xl p-1.5 space-y-1 border border-white/60 dark:border-white/10"
                                   >
                                     {services.map((s) => {
                                       const isSelected = selectedService === s.service;
@@ -559,17 +557,17 @@ export default function AutoMatchModal({
                                             setSelectedService(s.service);
                                             setOpenServiceMenu(false);
                                           }}
-                                          className={`w-full min-h-[2.75rem] px-3 py-2 rounded-xl text-left flex items-center justify-between transition-all cursor-pointer select-none active:scale-[0.98] ${
+                                          className={`w-full min-h-[2.75rem] px-3 py-2 rounded-xl text-left flex items-center justify-between transition-colors cursor-pointer select-none active:scale-[0.98] ${
                                             isSelected
-                                              ? 'bg-primary text-white dark:bg-primary-400 dark:text-neu-fg font-extrabold shadow-sm'
+                                              ? 'bg-primary text-on-primary dark:bg-primary-400 dark:text-neu-fg font-extrabold shadow-sm'
                                               : 'text-slate-700 dark:text-slate-200 hover:bg-white/80 dark:hover:bg-slate-800/70'
                                           }`}
                                         >
                                           <div className="min-w-0 pr-2">
-                                            <span className="text-xs font-bold block truncate">
+                                            <span className="text-xs sm:text-sm font-bold block truncate">
                                               {translateService(s.service)}
                                             </span>
-                                            <span className={`text-2xs block ${isSelected ? 'opacity-90' : 'text-tertiary'}`}>
+                                            <span className={`text-xs block ${isSelected ? 'opacity-90' : 'text-tertiary'}`}>
                                               {t('patient.providers.durationSummary', {
                                                 mins: sMins,
                                                 count: sSlots,
@@ -604,7 +602,7 @@ export default function AutoMatchModal({
                           <button
                             type="button"
                             onClick={() => setShowCustomDatePicker((prev) => !prev)}
-                            className="neu-btn px-2.5 py-1 rounded-lg text-2xs font-extrabold text-link dark:text-primary-400 cursor-pointer"
+                            className="neu-btn min-h-[2.75rem] px-3 py-2 rounded-xl text-xs font-extrabold text-link dark:text-primary-400 cursor-pointer"
                           >
                             {showCustomDatePicker
                               ? t('patient.providers.hideCalendarBtn')
@@ -629,9 +627,9 @@ export default function AutoMatchModal({
                                   setSelectedDate(opt.key);
                                   setSelectedTime('');
                                 }}
-                                className={`min-w-[4.125rem] min-h-[3.125rem] flex-1 rounded-xl py-2 px-2 text-center cursor-pointer shrink-0 transition-all ${
+                                className={`min-w-[4.125rem] min-h-[3.125rem] flex-1 rounded-xl py-2 px-2 text-center cursor-pointer shrink-0 transition-colors ${
                                   active
-                                    ? 'bg-primary text-white dark:bg-primary-400 dark:text-neu-fg shadow-md'
+                                    ? 'bg-primary text-on-primary dark:bg-primary-400 dark:text-neu-fg shadow-md'
                                     : 'neu-flat-sm text-slate-800 dark:text-slate-100 border border-white/70 dark:border-white/5'
                                 }`}
                               >
@@ -650,7 +648,7 @@ export default function AutoMatchModal({
                               role="option"
                               aria-selected={true}
                               onClick={() => setShowCustomDatePicker(true)}
-                              className="min-w-[4.125rem] flex-1 rounded-xl py-2 px-2 text-center bg-primary text-white shrink-0"
+                              className="min-w-[4.125rem] min-h-[3.125rem] flex-1 rounded-xl py-2 px-2 text-center bg-primary text-on-primary dark:bg-primary-400 dark:text-neu-fg shrink-0"
                             >
                               <span className="block text-2xs font-bold uppercase opacity-90">
                                 {customDateObj.toLocaleDateString(locale, { weekday: 'short' })}
@@ -681,7 +679,7 @@ export default function AutoMatchModal({
                                 setSelectedDate(e.target.value);
                                 setSelectedTime('');
                               }}
-                              className="bg-transparent text-xs font-extrabold text-slate-900 dark:text-white cursor-pointer"
+                              className="min-h-[2.75rem] bg-transparent text-xs font-extrabold text-slate-900 dark:text-white cursor-pointer"
                             />
                           </div>
                         )}
@@ -691,9 +689,9 @@ export default function AutoMatchModal({
                           <button
                             type="button"
                             onClick={() => setSlotPeriod('am')}
-                            className={`py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                            className={`min-h-[2.75rem] py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
                               slotPeriod === 'am'
-                                ? 'bg-primary text-white'
+                                ? 'bg-primary text-on-primary dark:bg-primary-400 dark:text-neu-fg'
                                 : 'text-slate-600 dark:text-slate-300'
                             }`}
                           >
@@ -702,9 +700,9 @@ export default function AutoMatchModal({
                           <button
                             type="button"
                             onClick={() => setSlotPeriod('pm')}
-                            className={`py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                            className={`min-h-[2.75rem] py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
                               slotPeriod === 'pm'
-                                ? 'bg-primary text-white'
+                                ? 'bg-primary text-on-primary dark:bg-primary-400 dark:text-neu-fg'
                                 : 'text-slate-600 dark:text-slate-300'
                             }`}
                           >
@@ -713,7 +711,7 @@ export default function AutoMatchModal({
                         </div>
 
                         {periodSlots.length === 0 ? (
-                          <p className="text-xs text-tertiary text-center py-2">
+                          <p className="text-sm text-tertiary text-center py-2">
                             {t('patient.providers.noSlotsDate')}
                           </p>
                         ) : (
@@ -725,9 +723,9 @@ export default function AutoMatchModal({
                                   key={slot.time}
                                   type="button"
                                   onClick={() => setSelectedTime(slot.time)}
-                                  className={`min-h-[2.75rem] py-2 px-2 rounded-xl text-xs font-extrabold tabular-nums transition-all cursor-pointer ${
+                                  className={`min-h-[2.75rem] py-2 px-2 rounded-xl text-xs font-extrabold tabular-nums transition-colors cursor-pointer ${
                                     active
-                                      ? 'bg-primary text-white shadow-md'
+                                      ? 'bg-primary text-on-primary dark:bg-primary-400 dark:text-neu-fg shadow-md'
                                       : 'neu-flat-sm text-slate-800 dark:text-slate-100 border border-white/75 dark:border-white/5'
                                   }`}
                                 >
@@ -743,30 +741,37 @@ export default function AutoMatchModal({
                       <button
                         type="button"
                         onClick={onOpenDestinationModal}
-                        className="w-full neu-flat-sm rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-left cursor-pointer border border-white/75 dark:border-white/10"
+                        className="w-full min-h-[2.75rem] neu-flat-sm rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-left cursor-pointer border border-white/75 dark:border-white/10"
                       >
                         <div className="min-w-0 flex-1 pr-3">
                           <span className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block">
                             {t('patient.providers.visitLocationLabel')}
                           </span>
-                          <p className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
+                          <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
                             {visitDestination?.address ||
                               patientHome?.address ||
                               t('patient.providers.setVisitLocationPrompt')}
                           </p>
                           <p
-                            className={`text-xs font-semibold mt-0.5 ${
+                            className={`text-xs font-semibold mt-0.5 inline-flex items-center gap-1.5 ${
                               destinationConfirmed
                                 ? 'text-success dark:text-success-dark'
                                 : 'text-warning dark:text-warning-dark'
                             }`}
                           >
-                            {destinationConfirmed
-                              ? t('patient.autoMatch.pinConfirmedLabel')
-                              : t('patient.providers.tapToSetAddress')}
+                            {destinationConfirmed ? (
+                              <CheckCircle className="w-3.5 h-3.5 shrink-0" weight="fill" aria-hidden="true" />
+                            ) : (
+                              <WarningCircle className="w-3.5 h-3.5 shrink-0" weight="fill" aria-hidden="true" />
+                            )}
+                            <span>
+                              {destinationConfirmed
+                                ? t('patient.autoMatch.pinConfirmedLabel')
+                                : t('patient.providers.tapToSetAddress')}
+                            </span>
                           </p>
                         </div>
-                        <span className="neu-btn px-2.5 py-1.5 rounded-xl text-xs font-extrabold text-link shrink-0">
+                        <span className="neu-btn px-2.5 py-1.5 rounded-xl text-xs font-extrabold text-link dark:text-primary-400 shrink-0">
                           {t('patient.providers.changeBtn')}
                         </span>
                       </button>
@@ -785,16 +790,16 @@ export default function AutoMatchModal({
                           value={notes}
                           onChange={(e) => setNotes(e.target.value)}
                           placeholder={t('patient.providers.notesInputPlaceholder')}
-                          className="w-full neu-inset rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent border border-white/60 dark:border-white/10"
+                          className="w-full min-h-[2.75rem] neu-inset rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-transparent border border-white/60 dark:border-white/10"
                         />
                       </div>
 
                       {/* Required Consent Checkbox */}
                       <label
                         htmlFor="auto-match-consent"
-                        className={`rounded-2xl p-3 flex items-start gap-3 border cursor-pointer select-none ${
+                        className={`min-h-[2.75rem] rounded-2xl p-3 flex items-start gap-3 border cursor-pointer select-none transition-colors ${
                           consent
-                            ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300/70 dark:border-emerald-800/60'
+                            ? 'bg-success-soft/70 dark:bg-success-darkSoft/60 border-success/40 dark:border-success-dark/40'
                             : 'neu-flat-sm border-white/75 dark:border-white/10'
                         }`}
                       >
@@ -803,9 +808,9 @@ export default function AutoMatchModal({
                           type="checkbox"
                           checked={consent}
                           onChange={(e) => setConsent(e.target.checked)}
-                          className="w-4 h-4 rounded accent-primary mt-0.5 cursor-pointer shrink-0"
+                          className="w-4 h-4 rounded accent-primary mt-1 cursor-pointer shrink-0"
                         />
-                        <span className="text-xs text-slate-600 dark:text-slate-300 leading-snug">
+                        <span className="text-sm text-slate-600 dark:text-slate-300 leading-snug">
                           {t('patient.autoMatch.consentText')}
                         </span>
                       </label>
@@ -818,7 +823,7 @@ export default function AutoMatchModal({
                           type="button"
                           onClick={onClose}
                           disabled={submitting}
-                          className="neu-btn min-h-[2.875rem] rounded-2xl text-xs font-extrabold text-slate-600 dark:text-slate-300 cursor-pointer"
+                          className="neu-btn min-h-[2.875rem] rounded-2xl text-xs sm:text-sm font-extrabold text-slate-600 dark:text-slate-300 cursor-pointer"
                         >
                           {t('patient.common.cancel')}
                         </button>
@@ -826,10 +831,13 @@ export default function AutoMatchModal({
                           type="submit"
                           disabled={submitting || loadingServices || services.length === 0}
                           data-testid="auto-match-submit"
-                          className="neu-btn-primary min-h-[2.875rem] px-4 rounded-2xl text-xs sm:text-sm font-extrabold shadow-card flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                          className="neu-btn-primary min-h-[2.875rem] px-4 rounded-2xl text-sm font-extrabold shadow-card flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                         >
-                          {submitting && <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />}
-                          <span>{t('patient.autoMatch.findCaregiverBtn')}</span>
+                          <span>
+                            {submitting
+                              ? t('patient.autoMatch.submittingBtn')
+                              : t('patient.autoMatch.findCaregiverBtn')}
+                          </span>
                         </button>
                       </div>
                     </div>
@@ -900,7 +908,7 @@ export default function AutoMatchModal({
 
                         {activeMatch.status === 'matched' && (
                           <>
-                            <div className="w-20 h-20 mx-auto rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                            <div className="w-20 h-20 mx-auto rounded-full bg-success-soft dark:bg-success-darkSoft text-success dark:text-success-dark flex items-center justify-center">
                               <CheckCircle className="w-11 h-11" weight="duotone" aria-hidden="true" />
                             </div>
                             <div className="space-y-1.5">
@@ -918,7 +926,7 @@ export default function AutoMatchModal({
 
                         {activeMatch.status === 'expired' && (
                           <>
-                            <div className="w-20 h-20 mx-auto rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                            <div className="w-20 h-20 mx-auto rounded-full bg-warning-soft dark:bg-warning-darkSoft text-warning dark:text-warning-dark flex items-center justify-center">
                               <WarningCircle className="w-11 h-11" weight="duotone" aria-hidden="true" />
                             </div>
                             <div className="space-y-1.5">
@@ -1040,8 +1048,11 @@ export default function AutoMatchModal({
                               data-testid="auto-match-cancel-confirm"
                               className="neu-btn min-h-[2.875rem] px-3 rounded-2xl text-xs sm:text-sm font-extrabold text-danger dark:text-danger-dark border border-danger/30 dark:border-danger-dark/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                             >
-                              {cancelling && <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />}
-                              <span>{t('patient.autoMatch.confirmCancelBtn')}</span>
+                              <span>
+                                {cancelling
+                                  ? t('patient.autoMatch.cancellingBtn')
+                                  : t('patient.autoMatch.confirmCancelBtn')}
+                              </span>
                             </button>
                           </div>
                         </div>

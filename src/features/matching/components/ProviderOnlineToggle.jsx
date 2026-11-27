@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Broadcast, SpinnerGap } from '@phosphor-icons/react';
+import { Broadcast, WarningCircle } from '@phosphor-icons/react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -29,7 +29,10 @@ export default function ProviderOnlineToggle() {
       reason === 'missed_offers'
         ? tRef.current('provider.matching.autoOfflineMissedToast')
         : tRef.current('provider.matching.autoOfflineInactivityToast');
-    toast(msg, { icon: '⚠️', duration: 6000 });
+    toast(msg, {
+      icon: <WarningCircle className="w-4 h-4 text-warning dark:text-warning-dark shrink-0" weight="fill" aria-hidden="true" />,
+      duration: 6000,
+    });
   }, []);
 
   const syncStatus = useCallback(async () => {
@@ -132,29 +135,29 @@ export default function ProviderOnlineToggle() {
       disabled={saving || loading}
       onClick={handleToggle}
       data-testid="provider-online-toggle"
-      className={`neu-btn min-h-[2.375rem] px-2.5 sm:px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 sm:gap-2 text-xs font-extrabold transition-all cursor-pointer active:scale-[0.97] disabled:opacity-60 border ${
+      className={`neu-btn min-h-[2.75rem] px-3 py-2 rounded-xl inline-flex items-center gap-1.5 sm:gap-2 text-xs font-extrabold transition-colors cursor-pointer active:scale-[0.97] disabled:opacity-60 border ${
         isOnline
-          ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+          ? 'border-success/35 bg-success-soft dark:bg-success-darkSoft text-success dark:text-success-dark'
           : 'border-white/70 dark:border-white/10 text-slate-600 dark:text-slate-300'
       }`}
     >
-      {saving ? (
-        <SpinnerGap className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
-      ) : (
-        <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
-          {isOnline && (
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-          )}
-          <span
-            className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-              isOnline ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'
-            }`}
-          />
-        </span>
-      )}
+      <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+        {isOnline && !saving && (
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success dark:bg-success-dark opacity-75" />
+        )}
+        <span
+          className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+            isOnline ? 'bg-success dark:bg-success-dark' : 'bg-slate-400 dark:bg-slate-500'
+          }`}
+        />
+      </span>
       <Broadcast className="w-3.5 h-3.5 shrink-0 hidden sm:inline" aria-hidden="true" />
       <span className="whitespace-nowrap">
-        {isOnline ? t('provider.matching.onlineLabel') : t('provider.matching.offlineLabel')}
+        {saving
+          ? t('provider.matching.updatingStatusLabel')
+          : isOnline
+            ? t('provider.matching.onlineLabel')
+            : t('provider.matching.offlineLabel')}
       </span>
     </button>
   );
