@@ -18,7 +18,6 @@ import {
   CaretDown,
   CaretUp,
   WarningCircle,
-  Sparkle,
 } from '@phosphor-icons/react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import confetti from 'canvas-confetti';
@@ -899,9 +898,8 @@ const PatientProviders = () => {
               type="button"
               onClick={() => setAutoMatchOpen(true)}
               data-testid="find-caregiver-btn"
-              className="neu-btn-primary min-h-[2.875rem] px-4 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold shadow-card inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
+              className="neu-btn-primary min-h-[2.875rem] px-4 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold shadow-card inline-flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
             >
-              <Sparkle className="w-4 h-4 shrink-0" weight="duotone" aria-hidden="true" />
               <span>
                 {hasActiveAutoMatch
                   ? t('patient.autoMatch.resumeCtaBtn')

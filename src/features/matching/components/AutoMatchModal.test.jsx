@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AutoMatchModal from './AutoMatchModal';
 
@@ -131,13 +131,16 @@ describe('AutoMatchModal', () => {
       </MemoryRouter>
     );
 
-    // Loads exact matchable services from RPC
-    const select = await screen.findByLabelText('patient.providers.serviceTypeLabel');
-    expect(select).toHaveValue('Nursing Care');
-    expect(screen.getByText('Stroke Rehab (30 mins)')).toBeInTheDocument();
+    // Loads exact matchable services from RPC and opens neumorphic dropdown
+    const serviceTrigger = await screen.findByTestId('auto-match-service-trigger');
+    expect(serviceTrigger).toHaveTextContent('Nursing Care');
+    fireEvent.click(serviceTrigger);
+    expect(await screen.findByText('Stroke Rehab')).toBeInTheDocument();
+    fireEvent.click(serviceTrigger);
 
     // Pick a future Mon-Sat date chip (2nd chip is guaranteed future full day)
-    const dateChips = screen.getAllByRole('option');
+    const datesListbox = screen.getByRole('listbox', { name: 'patient.providers.appointmentDatesAria' });
+    const dateChips = within(datesListbox).getAllByRole('option');
     fireEvent.click(dateChips[1]);
 
     // Pick a time slot & check consent

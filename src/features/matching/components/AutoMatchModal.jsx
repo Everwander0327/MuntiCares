@@ -2,14 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-  Sparkle,
-  Calendar,
-  Clock,
-  MapPin,
   CheckCircle,
   WarningCircle,
-  X,
-  ArrowRight,
   SpinnerGap,
   Broadcast,
 } from '@phosphor-icons/react';
@@ -18,7 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { WORKING_HOURS, getServiceDurationMinutes } from '@/config/constants';
+import { WORKING_HOURS, getServiceDurationMinutes, getServiceSlotsCount } from '@/config/constants';
 import {
   toLocalDateKey,
   parseLocalDate,
@@ -83,6 +77,7 @@ export default function AutoMatchModal({
   const [loadingServices, setLoadingServices] = useState(false);
 
   const [selectedService, setSelectedService] = useState('');
+  const [openServiceMenu, setOpenServiceMenu] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() =>
     getNextBookableDateKey(new Date(), WORKING_HOURS_END)
   );
@@ -122,6 +117,7 @@ export default function AutoMatchModal({
   );
 
   const durationMinutes = selectedServiceMeta?.duration_minutes ?? getServiceDurationMinutes(selectedService);
+  const serviceSlotsCount = Math.max(1, Math.round(durationMinutes / WORKING_HOURS.SLOT_DURATION_MINUTES));
 
   const availableSlots = useMemo(
     () => generateSlotCandidates(selectedDate, durationMinutes),
@@ -427,38 +423,27 @@ export default function AutoMatchModal({
             >
               {/* Header */}
               <div
-                className="shrink-0 px-4 sm:px-6 pt-3 sm:pt-5 pb-3.5 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-3"
+                className="shrink-0 px-4 sm:px-6 pt-3 sm:pt-5 pb-3.5 border-b border-slate-200/75 dark:border-white/10"
                 {...dragHandleProps}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl bg-primary/15 text-link dark:text-primary-400 flex items-center justify-center shrink-0">
-                    <Sparkle className="w-5 h-5" weight="duotone" aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0">
-                    <DialogPrimitive.Title asChild>
-                      <h2 className="font-display text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-tight truncate">
-                        {activeMatch
-                          ? t('patient.autoMatch.waitingTitle')
-                          : t('patient.autoMatch.modalTitle')}
-                      </h2>
-                    </DialogPrimitive.Title>
-                    <DialogPrimitive.Description className="text-xs text-tertiary truncate mt-0.5">
+                <div
+                  className="mx-auto mb-2.5 h-1.5 w-11 rounded-full bg-slate-300/90 dark:bg-slate-600/80 sm:hidden shrink-0"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <DialogPrimitive.Title asChild>
+                    <h2 className="font-display text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-tight">
                       {activeMatch
-                        ? t('patient.autoMatch.waitingSubtitle')
-                        : t('patient.autoMatch.modalSubtitle')}
-                    </DialogPrimitive.Description>
-                  </div>
+                        ? t('patient.autoMatch.waitingTitle')
+                        : t('patient.autoMatch.modalTitle')}
+                    </h2>
+                  </DialogPrimitive.Title>
+                  <DialogPrimitive.Description className="text-xs text-tertiary mt-0.5 leading-snug">
+                    {activeMatch
+                      ? t('patient.autoMatch.waitingSubtitle')
+                      : t('patient.autoMatch.modalSubtitle')}
+                  </DialogPrimitive.Description>
                 </div>
-                {!isSearching && (
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    aria-label={t('patient.common.close')}
-                    className="neu-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                )}
               </div>
 
               <AnimatePresence mode="wait" initial={false}>
@@ -471,34 +456,119 @@ export default function AutoMatchModal({
                     exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: -16 }}
                     className="flex-1 min-h-0 flex flex-col"
                   >
-                    <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
-                      {/* Service selector (exact services offered by approved, verified, non-banned providers) */}
+                    <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 sm:px-6 py-4 space-y-4">
+                      {/* Service selector (neumorphic accordion matching manual booking modal) */}
                       <div className="space-y-1.5">
-                        <label
-                          htmlFor="auto-match-service"
-                          className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block"
-                        >
-                          {t('patient.providers.serviceTypeLabel')}
-                        </label>
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            id="auto-match-service-label"
+                            className="text-2xs font-extrabold uppercase tracking-wider text-tertiary"
+                          >
+                            {t('patient.providers.serviceTypeLabel')}
+                          </span>
+                          {selectedService && (
+                            <span className="text-2xs font-extrabold text-link dark:text-primary-400 tabular-nums">
+                              {t('patient.providers.durationSummary', {
+                                mins: durationMinutes,
+                                count: serviceSlotsCount,
+                                slotWord: serviceSlotsCount === 1
+                                  ? t('patient.providers.slotSingle')
+                                  : t('patient.providers.slotContiguous'),
+                              })}
+                            </span>
+                          )}
+                        </div>
                         {loadingServices ? (
-                          <div className="h-12 rounded-xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
+                          <div className="h-12 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
                         ) : services.length === 0 ? (
-                          <div className="neu-inset rounded-xl p-3 text-xs text-tertiary">
+                          <div className="neu-inset rounded-2xl p-3 text-xs text-tertiary">
                             {t('patient.autoMatch.noServicesAvailable')}
                           </div>
                         ) : (
-                          <select
-                            id="auto-match-service"
-                            value={selectedService}
-                            onChange={(e) => setSelectedService(e.target.value)}
-                            className="w-full neu-inset rounded-xl px-3.5 py-3 text-xs sm:text-sm font-bold text-slate-900 dark:text-white bg-transparent border border-white/60 dark:border-white/10"
-                          >
-                            {services.map((s) => (
-                              <option key={s.service} value={s.service} className="text-slate-900">
-                                {translateService(s.service)} ({s.duration_minutes} mins)
-                              </option>
-                            ))}
-                          </select>
+                          <>
+                            <button
+                              type="button"
+                              aria-labelledby="auto-match-service-label"
+                              aria-expanded={openServiceMenu}
+                              data-testid="auto-match-service-trigger"
+                              onClick={() => setOpenServiceMenu((prev) => !prev)}
+                              className="w-full min-h-[2.75rem] neu-flat-sm rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-left transition-all cursor-pointer select-none border border-white/75 dark:border-white/10 hover:border-primary/40 dark:hover:border-primary-400/40 active:scale-[0.99]"
+                            >
+                              <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                                {selectedService
+                                  ? translateService(selectedService)
+                                  : t('patient.providers.selectServicePlaceholder')}
+                              </span>
+                              <span className="text-xs font-extrabold text-link dark:text-primary-400 shrink-0 ml-2">
+                                {openServiceMenu ? t('patient.common.close') : t('patient.providers.changeBtn')}
+                              </span>
+                            </button>
+
+                            <AnimatePresence initial={false}>
+                              {openServiceMenu && (
+                                <motion.div
+                                  initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
+                                  animate={{ opacity: 1, height: 'auto' }}
+                                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                                  transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: [0.32, 0.72, 0, 1] }}
+                                  className="overflow-hidden"
+                                >
+                                  <div
+                                    role="listbox"
+                                    aria-labelledby="auto-match-service-label"
+                                    className="neu-inset rounded-2xl p-1.5 space-y-1 max-h-52 overflow-y-auto no-scrollbar border border-white/60 dark:border-white/10"
+                                  >
+                                    {services.map((s) => {
+                                      const isSelected = selectedService === s.service;
+                                      const sMins = s.duration_minutes ?? getServiceDurationMinutes(s.service);
+                                      const sSlots = Math.max(
+                                        1,
+                                        Math.round(sMins / WORKING_HOURS.SLOT_DURATION_MINUTES) ||
+                                          getServiceSlotsCount(s.service)
+                                      );
+                                      return (
+                                        <button
+                                          key={s.service}
+                                          type="button"
+                                          role="option"
+                                          aria-selected={isSelected}
+                                          onClick={() => {
+                                            setSelectedService(s.service);
+                                            setOpenServiceMenu(false);
+                                          }}
+                                          className={`w-full min-h-[2.75rem] px-3 py-2 rounded-xl text-left flex items-center justify-between transition-all cursor-pointer select-none active:scale-[0.98] ${
+                                            isSelected
+                                              ? 'bg-primary text-white dark:bg-primary-400 dark:text-neu-fg font-extrabold shadow-sm'
+                                              : 'text-slate-700 dark:text-slate-200 hover:bg-white/80 dark:hover:bg-slate-800/70'
+                                          }`}
+                                        >
+                                          <div className="min-w-0 pr-2">
+                                            <span className="text-xs font-bold block truncate">
+                                              {translateService(s.service)}
+                                            </span>
+                                            <span className={`text-2xs block ${isSelected ? 'opacity-90' : 'text-tertiary'}`}>
+                                              {t('patient.providers.durationSummary', {
+                                                mins: sMins,
+                                                count: sSlots,
+                                                slotWord: sSlots === 1
+                                                  ? t('patient.providers.slotSingle')
+                                                  : t('patient.providers.slotPlural'),
+                                              })}
+                                            </span>
+                                          </div>
+                                          {isSelected && (
+                                            <span className="text-2xs font-extrabold uppercase tracking-wider shrink-0">
+                                              {t('patient.providers.selectedBadge')}
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
+                          </>
                         )}
                       </div>
 
@@ -735,13 +805,8 @@ export default function AutoMatchModal({
                           data-testid="auto-match-submit"
                           className="neu-btn-primary min-h-[2.875rem] px-4 rounded-2xl text-xs sm:text-sm font-extrabold shadow-card flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                         >
-                          {submitting ? (
-                            <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <Broadcast className="w-4 h-4" aria-hidden="true" />
-                          )}
+                          {submitting && <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />}
                           <span>{t('patient.autoMatch.findCaregiverBtn')}</span>
-                          {!submitting && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
                         </button>
                       </div>
                     </div>
@@ -817,10 +882,7 @@ export default function AutoMatchModal({
 
                       {activeMatch.status === 'cancelled' && (
                         <>
-                          <div className="w-20 h-20 mx-auto rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-500 flex items-center justify-center">
-                            <X className="w-9 h-9" aria-hidden="true" />
-                          </div>
-                          <div className="space-y-1.5">
+                          <div className="space-y-1.5 pt-2">
                             <h3 className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
                               {t('patient.autoMatch.cancelledHeading')}
                             </h3>
@@ -840,8 +902,7 @@ export default function AutoMatchModal({
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-tertiary font-bold inline-flex items-center gap-1">
-                            <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span className="text-tertiary font-bold">
                             {t('patient.providers.dateLabel')}
                           </span>
                           <span className="font-extrabold text-slate-900 dark:text-white">
@@ -849,8 +910,7 @@ export default function AutoMatchModal({
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-tertiary font-bold inline-flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span className="text-tertiary font-bold">
                             {t('patient.providers.arrivalWindowLabel')}
                           </span>
                           <span className="font-extrabold text-slate-900 dark:text-white tabular-nums">
@@ -858,8 +918,7 @@ export default function AutoMatchModal({
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-tertiary font-bold inline-flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span className="text-tertiary font-bold">
                             {t('patient.autoMatch.areaLabel')}
                           </span>
                           <span className="font-extrabold text-slate-900 dark:text-white">
