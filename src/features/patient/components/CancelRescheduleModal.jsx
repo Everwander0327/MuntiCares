@@ -21,6 +21,7 @@ import {
   getNextBookableDateKey,
   getBookableDateOptions,
 } from '@/lib/localDate';
+import { fetchRescheduleBusySlots } from '@/features/patient/utils/rescheduleSlots';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { useLanguage } from '@/contexts/LanguageContext';
 
@@ -176,13 +177,12 @@ const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) =
     const fetchAvailableSlots = async () => {
       setLoadingSlots(true);
       try {
-        const { data: existingBookings } = await supabase
-          .from('requests')
-          .select('id, time, duration_minutes')
-          .neq('id', request.id)
-          .eq('provider_id', request.providerId)
-          .eq('date', newDate)
-          .in('status', ['Pending', 'Accepted', 'On The Way', 'Arrived']);
+        const existingBookings = await fetchRescheduleBusySlots({
+          providerId: request.providerId,
+          targetDate: newDate,
+          currentDate: request.date,
+          currentTime: currentHHMM,
+        });
 
         if (cancelled) return;
 
@@ -233,7 +233,7 @@ const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) =
 
     fetchAvailableSlots();
     return () => { cancelled = true; };
-  }, [mode, newDate, request?.id, request?.providerId, reqDuration]);
+  }, [mode, newDate, request?.id, request?.providerId, request?.date, currentHHMM, reqDuration]);
 
   const resetAndClose = () => {
     setMode('choose');
@@ -339,13 +339,12 @@ const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) =
     setSubmitting(true);
 
     try {
-      const { data: sameDay } = await supabase
-        .from('requests')
-        .select('id, time, duration_minutes')
-        .neq('id', request.id)
-        .eq('provider_id', request.providerId)
-        .eq('date', newDate)
-        .in('status', ['Pending', 'Accepted', 'On The Way', 'Arrived']);
+      const sameDay = await fetchRescheduleBusySlots({
+        providerId: request.providerId,
+        targetDate: newDate,
+        currentDate: request.date,
+        currentTime: currentHHMM,
+      });
 
       if ((sameDay || []).some(r => slotsOverlap(newDate, newTime, newDate, r.time, reqDuration, r.duration_minutes || 30))) {
         toast.error(t('patient.cancelReschedule.slotTakenError'));
