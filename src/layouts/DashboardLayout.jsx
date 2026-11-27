@@ -28,6 +28,7 @@ import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { liveUserRowToAction } from './liveUserSync';
+import ProviderOnlineToggle from '@/features/matching/components/ProviderOnlineToggle';
 import toast from 'react-hot-toast';
 
 const DashboardLayoutContext = createContext(false);
@@ -733,6 +734,7 @@ const DashboardShell = ({ children, role = 'patient' }) => {
             />
 
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+              {currentRole === 'provider' && <ProviderOnlineToggle />}
               <NotificationBell />
               <ProfilePopover
                 user={user}

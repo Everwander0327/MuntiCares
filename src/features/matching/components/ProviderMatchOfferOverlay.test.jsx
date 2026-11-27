@@ -1,0 +1,179 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import ProviderMatchOfferOverlay from './ProviderMatchOfferOverlay';
+
+const navigateMock = vi.hoisted(() => vi.fn());
+const toastMock = vi.hoisted(() => {
+  const fn = vi.fn();
+  fn.error = vi.fn();
+  fn.success = vi.fn();
+  return fn;
+});
+
+const supabaseState = vi.hoisted(() => {
+  let realtimeHandler = null;
+  const pendingOffers = { data: [], error: null };
+  const rpc = vi.fn();
+  const removeChannel = vi.fn();
+  const channel = vi.fn(() => {
+    const ch = {
+      on: vi.fn((_event, _filter, cb) => {
+        realtimeHandler = cb;
+        return ch;
+      }),
+      subscribe: vi.fn(() => ch),
+    };
+    return ch;
+  });
+  const from = vi.fn(() => ({
+    select: vi.fn(() => ({
+      eq: vi.fn(() => ({
+        eq: vi.fn(() => ({
+          gt: vi.fn(() => ({
+            order: vi.fn(async () => pendingOffers),
+          })),
+        })),
+      })),
+    })),
+  }));
+  return {
+    getRealtimeHandler: () => realtimeHandler,
+    pendingOffers,
+    rpc,
+    from,
+    channel,
+    removeChannel,
+  };
+});
+
+vi.mock('react-router-dom', async () => {
+  const actual = await vi.importActual('react-router-dom');
+  return { ...actual, useNavigate: () => navigateMock };
+});
+vi.mock('react-hot-toast', () => ({ default: toastMock }));
+vi.mock('@/lib/audio', () => ({ playToastSound: vi.fn() }));
+vi.mock('@/lib/supabase', () => ({
+  supabase: {
+    rpc: supabaseState.rpc,
+    from: supabaseState.from,
+    channel: supabaseState.channel,
+    removeChannel: supabaseState.removeChannel,
+  },
+}));
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'prov-1', role: 'provider' } }),
+}));
+vi.mock('@/contexts/LanguageContext', () => ({
+  useLanguage: () => ({
+    t: (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key),
+    isTagalog: false,
+    translateService: (s) => s,
+  }),
+}));
+
+const liveOffer = () => ({
+  id: 'offer-1',
+  match_request_id: 'mr-1',
+  provider_id: 'prov-1',
+  status: 'pending',
+  service: 'Nursing Care',
+  duration_minutes: 60,
+  visit_date: '2030-01-15',
+  visit_time: '10:00:00',
+  approximate_area: 'Ayala Alabang',
+  distance_km: 1.4,
+  score: 0.88,
+  created_at: new Date().toISOString(),
+  expires_at: new Date(Date.now() + 55_000).toISOString(),
+});
+
+describe('ProviderMatchOfferOverlay', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    supabaseState.pendingOffers.data = [];
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('displays live offer via Realtime with privacy-safe fields, guards double-tap accept, and navigates on accept', async () => {
+    let resolveAccept;
+    supabaseState.rpc.mockImplementation(
+      () => new Promise((resolve) => { resolveAccept = resolve; })
+    );
+
+    render(
+      <MemoryRouter>
+        <ProviderMatchOfferOverlay />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(supabaseState.channel).toHaveBeenCalledWith('provider-match-offers-prov-1'));
+
+    const offer = liveOffer();
+    act(() => {
+      supabaseState.getRealtimeHandler()({ eventType: 'INSERT', new: offer });
+    });
+
+    expect(await screen.findByTestId('match-offer-overlay')).toBeInTheDocument();
+    expect(screen.getByText('Nursing Care')).toBeInTheDocument();
+    expect(screen.getByText('Ayala Alabang')).toBeInTheDocument();
+    expect(screen.getByTestId('match-offer-countdown')).toBeInTheDocument();
+
+    const acceptBtn = screen.getByTestId('match-offer-accept');
+    // Double-tap accept -> only one RPC call sent
+    fireEvent.click(acceptBtn);
+    fireEvent.click(acceptBtn);
+
+    expect(supabaseState.rpc).toHaveBeenCalledTimes(1);
+    expect(supabaseState.rpc).toHaveBeenCalledWith('accept_match_offer', { p_offer_id: 'offer-1' });
+
+    await act(async () => {
+      resolveAccept({ data: { ok: true, request_id: 'req-99' }, error: null });
+    });
+
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalledWith('/provider/requests');
+      expect(screen.queryByTestId('match-offer-overlay')).not.toBeInTheDocument();
+    });
+  });
+
+  it('calls decline_match_offer on Decline and dismisses on Realtime lost update', async () => {
+    supabaseState.pendingOffers.data = [liveOffer()];
+    supabaseState.rpc.mockResolvedValue({ data: { ok: true, status: 'declined' }, error: null });
+
+    render(
+      <MemoryRouter>
+        <ProviderMatchOfferOverlay />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId('match-offer-overlay')).toBeInTheDocument();
+
+    // Simulate another provider accepting first -> Realtime status='lost' removes overlay
+    act(() => {
+      supabaseState.getRealtimeHandler()({
+        eventType: 'UPDATE',
+        new: { ...liveOffer(), status: 'lost' },
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('match-offer-overlay')).not.toBeInTheDocument();
+    });
+
+    // New offer arrives -> provider clicks Decline
+    const offer2 = { ...liveOffer(), id: 'offer-2' };
+    act(() => {
+      supabaseState.getRealtimeHandler()({ eventType: 'INSERT', new: offer2 });
+    });
+    expect(await screen.findByTestId('match-offer-overlay')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('match-offer-decline'));
+    await waitFor(() => {
+      expect(supabaseState.rpc).toHaveBeenCalledWith('decline_match_offer', { p_offer_id: 'offer-2' });
+      expect(screen.queryByTestId('match-offer-overlay')).not.toBeInTheDocument();
+    });
+  });
+});

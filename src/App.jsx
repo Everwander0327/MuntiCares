@@ -21,6 +21,7 @@ import { AnimatedPage } from '@/shared/components';
 import { SkeletonPage } from '@/shared/ui';
 const ProviderTrackingManager = lazy(() => import('@/features/tracking/components/ProviderTrackingManager'));
 const PatientTrackingMonitor = lazy(() => import('@/features/tracking/components/PatientTrackingMonitor'));
+const ProviderMatchOfferOverlay = lazy(() => import('@/features/matching/components/ProviderMatchOfferOverlay'));
 
 // Pages (eager — critical path)
 import { LandingPage } from '@/features/landing';
@@ -156,6 +157,7 @@ function AppContent() {
         </Routes>
       </AnimatePresence>
       {user?.role === 'provider' && <Suspense fallback={null}><ProviderTrackingManager /></Suspense>}
+      {user?.role === 'provider' && <Suspense fallback={null}><ProviderMatchOfferOverlay /></Suspense>}
       {user?.role === 'patient' && <Suspense fallback={null}><PatientTrackingMonitor /></Suspense>}
       <Toaster
         position="top-center"
