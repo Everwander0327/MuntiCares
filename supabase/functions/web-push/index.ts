@@ -21,6 +21,13 @@ Deno.serve(async (req) => {
           const { data: call } = await db.from('calls').select('status').eq('id', job.payload.callId).maybeSingle();
           if (call?.status !== 'ringing') { await db.from('web_push_jobs').delete().eq('id', job.id); continue; }
         }
+        if (job.payload.kind === 'match_offer') {
+          const { data: offer } = await db.from('match_offers').select('status, expires_at').eq('id', job.payload.offerId).maybeSingle();
+          if (offer?.status !== 'pending' || !offer.expires_at || Date.parse(offer.expires_at) <= Date.now()) {
+            await db.from('web_push_jobs').delete().eq('id', job.id);
+            continue;
+          }
+        }
         const { data: subscriptions, error: readError } = await db.from('web_push_subscriptions').select('*').eq('user_id', job.user_id);
         if (readError) throw readError;
         for (const row of subscriptions || []) {

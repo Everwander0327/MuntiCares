@@ -51,4 +51,33 @@ describe('push service worker', () => {
     await f.click({ userId: 'b', path: '/patient/messages' });
     expect(f.openWindow).toHaveBeenCalledTimes(1);
   });
+  it('shows privacy-safe match_offer and auto_offline pushes and drops expired match offers', async () => {
+    const f = worker();
+    await f.push({
+      userId: 'a',
+      kind: 'match_offer',
+      body: '123 Secret Address',
+      expiresAt: Date.now() + 30000,
+      path: '/provider/dashboard?offer=offer-1',
+    });
+    expect(f.showNotification).toHaveBeenCalledWith(
+      'MuntiCares',
+      expect.objectContaining({
+        body: 'New care visit offer waiting. Open MuntiCares to respond before it expires.',
+      })
+    );
+    expect(JSON.stringify(f.showNotification.mock.calls)).not.toContain('123 Secret Address');
+
+    await f.push({ userId: 'a', kind: 'match_offer', expiresAt: Date.now() - 1000, path: '/provider/dashboard?offer=offer-2' });
+    expect(f.showNotification).toHaveBeenCalledTimes(1);
+
+    await f.push({ userId: 'a', kind: 'auto_offline', expiresAt: Date.now() + 60000, path: '/provider/dashboard' });
+    expect(f.showNotification).toHaveBeenCalledTimes(2);
+    expect(f.showNotification).toHaveBeenLastCalledWith(
+      'MuntiCares',
+      expect.objectContaining({
+        body: 'You were switched offline due to inactivity or missed offers. Open MuntiCares to go back online.',
+      })
+    );
+  });
 });

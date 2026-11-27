@@ -32,6 +32,9 @@ self.addEventListener('push', (event) => {
       message: 'You have a new message. Open MuntiCares to read it.',
       booking: 'Your booking has an update. Open MuntiCares to view it.',
       status: 'Your visit status has changed. Open MuntiCares to view it.',
+      match_offer: 'New care visit offer waiting. Open MuntiCares to respond before it expires.',
+      match_expired: 'No caregiver was available for your request. Open MuntiCares to try again.',
+      auto_offline: 'You were switched offline due to inactivity or missed offers. Open MuntiCares to go back online.',
     };
     if (!bodies[payload.kind]) return;
     await self.registration.showNotification('MuntiCares', {
