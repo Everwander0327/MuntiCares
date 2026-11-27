@@ -1,0 +1,928 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  Sparkle,
+  Calendar,
+  Clock,
+  MapPin,
+  CheckCircle,
+  WarningCircle,
+  X,
+  ArrowRight,
+  SpinnerGap,
+  Broadcast,
+} from '@phosphor-icons/react';
+import toast from 'react-hot-toast';
+import { useNavigate } from 'react-router-dom';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { WORKING_HOURS, getServiceDurationMinutes } from '@/config/constants';
+import {
+  toLocalDateKey,
+  parseLocalDate,
+  formatSlotLabel,
+  isSundayDate,
+  getNextBookableDateKey,
+  getBookableDateOptions,
+} from '@/lib/localDate';
+import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
+import {
+  getMatchableServices,
+  createMatchRequest,
+  cancelMatchRequest,
+  getActiveMatchRequest,
+} from '../services/matchingService';
+
+const WORKING_HOURS_START = WORKING_HOURS.START;
+const WORKING_HOURS_END = WORKING_HOURS.END;
+const WAITING_POLL_MS = 5_000;
+
+function generateSlotCandidates(dateKey, durationMinutes) {
+  if (!dateKey || isSundayDate(dateKey)) return [];
+  const todayKey = toLocalDateKey();
+  const now = new Date();
+  const currentTotalMinutes = now.getHours() * 60 + now.getMinutes();
+
+  const slots = [];
+  const startMinutes = WORKING_HOURS_START * 60;
+  const endMinutes = WORKING_HOURS_END * 60;
+
+  for (let m = startMinutes; m < endMinutes; m += 30) {
+    if (m + durationMinutes > endMinutes) continue;
+    const h = Math.floor(m / 60);
+    const min = m % 60;
+    const time = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+    const isPast = dateKey < todayKey || (dateKey === todayKey && m <= currentTotalMinutes);
+    if (isPast) continue;
+    slots.push({
+      time,
+      label: formatSlotLabel(time, durationMinutes),
+      isMorning: h < 12,
+    });
+  }
+  return slots;
+}
+
+export default function AutoMatchModal({
+  isOpen,
+  onClose,
+  patientHome,
+  visitDestination,
+  onOpenDestinationModal,
+  onActiveSearchChange,
+}) {
+  const { user } = useAuth();
+  const { t, isTagalog, translateService } = useLanguage();
+  const navigate = useNavigate();
+  const prefersReducedMotion = useReducedMotion();
+  const locale = isTagalog ? 'tl-PH' : 'en-US';
+
+  const [services, setServices] = useState([]);
+  const [loadingServices, setLoadingServices] = useState(false);
+
+  const [selectedService, setSelectedService] = useState('');
+  const [selectedDate, setSelectedDate] = useState(() =>
+    getNextBookableDateKey(new Date(), WORKING_HOURS_END)
+  );
+  const [selectedTime, setSelectedTime] = useState('');
+  const [slotPeriod, setSlotPeriod] = useState('am');
+  const [showCustomDatePicker, setShowCustomDatePicker] = useState(false);
+  const [notes, setNotes] = useState('');
+  const [consent, setConsent] = useState(false);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [activeMatch, setActiveMatch] = useState(null);
+  const [matchedProviderName, setMatchedProviderName] = useState('');
+  const redirectedMatchIdRef = useRef(null);
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  const dateOptions = useMemo(
+    () =>
+      getBookableDateOptions({
+        count: 6,
+        closingHour: WORKING_HOURS_END,
+        locale,
+        labels: {
+          today: t('patient.cancelReschedule.today'),
+          tomorrow: t('patient.cancelReschedule.tmrw'),
+          todayDateLabel: (date) => t('patient.cancelReschedule.todayDateLabel', { date }),
+          tomorrowDateLabel: (date) => t('patient.cancelReschedule.tomorrowDateLabel', { date }),
+        },
+      }),
+    [locale, t]
+  );
+
+  const selectedServiceMeta = useMemo(
+    () => services.find((s) => s.service === selectedService) || null,
+    [services, selectedService]
+  );
+
+  const durationMinutes = selectedServiceMeta?.duration_minutes ?? getServiceDurationMinutes(selectedService);
+
+  const availableSlots = useMemo(
+    () => generateSlotCandidates(selectedDate, durationMinutes),
+    [selectedDate, durationMinutes]
+  );
+
+  const morningSlots = useMemo(() => availableSlots.filter((s) => s.isMorning), [availableSlots]);
+  const afternoonSlots = useMemo(() => availableSlots.filter((s) => !s.isMorning), [availableSlots]);
+
+  useEffect(() => {
+    if (morningSlots.length === 0 && afternoonSlots.length > 0 && slotPeriod === 'am') {
+      setSlotPeriod('pm');
+    } else if (afternoonSlots.length === 0 && morningSlots.length > 0 && slotPeriod === 'pm') {
+      setSlotPeriod('am');
+    }
+  }, [morningSlots.length, afternoonSlots.length, slotPeriod]);
+
+  useEffect(() => {
+    if (selectedTime && !availableSlots.some((s) => s.time === selectedTime)) {
+      setSelectedTime('');
+    }
+  }, [availableSlots, selectedTime]);
+
+  // Resume any in-progress search when Providers mounts so refreshes don't strand the patient
+  useEffect(() => {
+    if (!user?.id) {
+      setActiveMatch(null);
+      onActiveSearchChange?.(false);
+      return undefined;
+    }
+    let mounted = true;
+    getActiveMatchRequest(user.id)
+      .then((row) => {
+        if (!mounted) return;
+        if (row && row.status === 'searching') {
+          setActiveMatch(row);
+          onActiveSearchChange?.(true);
+        } else {
+          onActiveSearchChange?.(false);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [user?.id, onActiveSearchChange]);
+
+  // Load exact matchable services from approved, verified, non-banned providers when modal opens
+  useEffect(() => {
+    if (!isOpen || !user?.id) return undefined;
+    let mounted = true;
+    setLoadingServices(true);
+    getMatchableServices()
+      .then((list) => {
+        if (!mounted) return;
+        setServices(list);
+        setSelectedService((prev) =>
+          prev && list.some((s) => s.service === prev) ? prev : list[0]?.service || ''
+        );
+      })
+      .catch(() => {
+        if (mounted) toast.error(tRef.current('patient.autoMatch.loadServicesError'));
+      })
+      .finally(() => {
+        if (mounted) setLoadingServices(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isOpen, user?.id]);
+
+  const handleMatchRowUpdate = useCallback(
+    async (row) => {
+      if (!row?.id) return;
+      setActiveMatch(row);
+      onActiveSearchChange?.(row.status === 'searching');
+
+      if (row.status === 'matched') {
+        if (row.matched_provider_id) {
+          try {
+            const { data } = await supabase
+              .from('users')
+              .select('full_name')
+              .eq('id', row.matched_provider_id)
+              .maybeSingle();
+            if (data?.full_name) setMatchedProviderName(data.full_name);
+          } catch {
+            // Non-blocking
+          }
+        }
+        if (redirectedMatchIdRef.current !== row.id) {
+          redirectedMatchIdRef.current = row.id;
+          toast.success(tRef.current('patient.autoMatch.matchedToast'));
+          window.setTimeout(() => {
+            onClose();
+            navigate('/patient/requests');
+          }, 1400);
+        }
+      }
+    },
+    [navigate, onClose, onActiveSearchChange]
+  );
+
+  // Realtime subscription + recovery poll while watching a match_request
+  useEffect(() => {
+    const matchId = activeMatch?.id;
+    const isWatching = Boolean(matchId && activeMatch?.status === 'searching');
+    if (!isWatching) return undefined;
+
+    const refreshCurrent = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('match_requests')
+          .select(
+            'id, patient_id, service, duration_minutes, visit_date, visit_time, approximate_area, status, radius_multiplier, radius_expanded_count, dispatch_round, matched_provider_id, matched_request_id, created_at, updated_at, matched_at, expired_at, cancelled_at'
+          )
+          .eq('id', matchId)
+          .maybeSingle();
+        if (!error && data) {
+          void handleMatchRowUpdate(data);
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    };
+
+    const channel = supabase
+      .channel(`patient-match-request-${matchId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'match_requests',
+          filter: `id=eq.${matchId}`,
+        },
+        (payload) => {
+          if (payload?.new) void handleMatchRowUpdate(payload.new);
+        }
+      )
+      .subscribe();
+
+    const onRecover = () => {
+      if (document.visibilityState === 'visible') void refreshCurrent();
+    };
+    window.addEventListener('focus', onRecover);
+    document.addEventListener('visibilitychange', onRecover);
+    const pollId = window.setInterval(onRecover, WAITING_POLL_MS);
+
+    return () => {
+      window.removeEventListener('focus', onRecover);
+      document.removeEventListener('visibilitychange', onRecover);
+      window.clearInterval(pollId);
+      supabase.removeChannel(channel);
+    };
+  }, [activeMatch?.id, activeMatch?.status, handleMatchRowUpdate]);
+
+  const destinationConfirmed = Boolean(
+    visitDestination?.lat != null &&
+      visitDestination?.lng != null &&
+      visitDestination?.confirmed !== false
+  );
+
+  const isSearching = activeMatch?.status === 'searching';
+  const { drawerMotionProps, dragHandleProps } = useBottomDrawerDrag({
+    onClose,
+    disabled: submitting || cancelling || isSearching,
+  });
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+
+    if (!selectedService) {
+      toast.error(t('patient.providers.selectServiceError'));
+      return;
+    }
+    if (!selectedDate || isSundayDate(selectedDate)) {
+      toast.error(t('patient.providers.sundayDateError'));
+      return;
+    }
+    if (!selectedTime) {
+      toast.error(t('patient.providers.selectTimeError'));
+      return;
+    }
+    if (!destinationConfirmed) {
+      toast.error(t('patient.providers.pinBeforeBookingError'));
+      onOpenDestinationModal?.();
+      return;
+    }
+    if (!consent) {
+      toast.error(t('patient.providers.consentRequiredError'));
+      return;
+    }
+
+    setSubmitting(true);
+    setMatchedProviderName('');
+    try {
+      const res = await createMatchRequest({
+        service: selectedService,
+        durationMinutes,
+        date: selectedDate,
+        time: selectedTime,
+        notes: notes.trim() || null,
+        destination: visitDestination,
+        consent: true,
+      });
+
+      const createdMatch = {
+        id: res.id,
+        service: selectedService,
+        duration_minutes: durationMinutes,
+        visit_date: selectedDate,
+        visit_time: `${selectedTime}:00`,
+        approximate_area: res.approximate_area || 'Muntinlupa City',
+        status: res.status || 'searching',
+        radius_multiplier: res.radius_multiplier ?? 1,
+        radius_expanded_count: res.radius_multiplier > 1 ? 1 : 0,
+      };
+      setActiveMatch(createdMatch);
+      onActiveSearchChange?.(createdMatch.status === 'searching');
+    } catch (err) {
+      toast.error(err?.message || t('patient.autoMatch.startErrorToast'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelSearch = async () => {
+    if (!activeMatch?.id || cancelling) return;
+    setCancelling(true);
+    try {
+      const res = await cancelMatchRequest(activeMatch.id);
+      if (res?.ok) {
+        setActiveMatch((prev) => (prev ? { ...prev, status: 'cancelled' } : null));
+        onActiveSearchChange?.(false);
+        toast(t('patient.autoMatch.cancelledToast'));
+      } else if (res?.status === 'matched') {
+        void handleMatchRowUpdate({ ...activeMatch, status: 'matched' });
+      }
+    } catch (err) {
+      toast.error(err?.message || t('patient.autoMatch.cancelErrorToast'));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const resetToForm = () => {
+    setActiveMatch(null);
+    setMatchedProviderName('');
+    onActiveSearchChange?.(false);
+  };
+
+  const visibleDateChips = dateOptions.slice(0, 5);
+  const isCustomDateSelected =
+    Boolean(selectedDate) && !visibleDateChips.some((d) => d.key === selectedDate);
+  const customDateObj = isCustomDateSelected ? parseLocalDate(selectedDate) : null;
+  const periodSlots = slotPeriod === 'am' ? morningSlots : afternoonSlots;
+
+  const formatMatchDate = (dateStr) => {
+    const parsed = parseLocalDate(dateStr);
+    if (!parsed) return dateStr;
+    return parsed.toLocaleDateString(locale, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  };
+
+  return (
+    <DialogPrimitive.Root
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open && !submitting && !cancelling) onClose();
+      }}
+    >
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-overlay bg-slate-950/70 backdrop-blur-[2px]" />
+        <DialogPrimitive.Content
+          asChild
+          aria-modal="true"
+          onInteractOutside={(event) => {
+            if (submitting || cancelling || isSearching) event.preventDefault();
+          }}
+        >
+          <motion.div
+            className="fixed inset-0 z-overlay flex items-end sm:items-center justify-center p-0 sm:p-4"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.16 }}
+            onClick={() => {
+              if (!submitting && !cancelling && !isSearching) onClose();
+            }}
+          >
+            <motion.div
+              className="neu-flat rounded-t-[2rem] sm:rounded-[2rem] w-full max-w-lg flex flex-col relative max-h-[92dvh] overflow-hidden shadow-2xl border-t sm:border border-white/70 dark:border-white/10"
+              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 36, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: [0.32, 0.72, 0, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              data-testid="auto-match-modal"
+              {...drawerMotionProps}
+            >
+              {/* Header */}
+              <div
+                className="shrink-0 px-4 sm:px-6 pt-3 sm:pt-5 pb-3.5 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-3"
+                {...dragHandleProps}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-primary/15 text-link dark:text-primary-400 flex items-center justify-center shrink-0">
+                    <Sparkle className="w-5 h-5" weight="duotone" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <DialogPrimitive.Title asChild>
+                      <h2 className="font-display text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-tight truncate">
+                        {activeMatch
+                          ? t('patient.autoMatch.waitingTitle')
+                          : t('patient.autoMatch.modalTitle')}
+                      </h2>
+                    </DialogPrimitive.Title>
+                    <DialogPrimitive.Description className="text-xs text-tertiary truncate mt-0.5">
+                      {activeMatch
+                        ? t('patient.autoMatch.waitingSubtitle')
+                        : t('patient.autoMatch.modalSubtitle')}
+                    </DialogPrimitive.Description>
+                  </div>
+                </div>
+                {!isSearching && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label={t('patient.common.close')}
+                    className="neu-btn w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              <AnimatePresence mode="wait" initial={false}>
+                {!activeMatch ? (
+                  <motion.form
+                    key="auto-match-form"
+                    onSubmit={handleSubmit}
+                    initial={prefersReducedMotion ? false : { opacity: 0, x: -16 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: -16 }}
+                    className="flex-1 min-h-0 flex flex-col"
+                  >
+                    <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+                      {/* Service selector (exact services offered by approved, verified, non-banned providers) */}
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="auto-match-service"
+                          className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block"
+                        >
+                          {t('patient.providers.serviceTypeLabel')}
+                        </label>
+                        {loadingServices ? (
+                          <div className="h-12 rounded-xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
+                        ) : services.length === 0 ? (
+                          <div className="neu-inset rounded-xl p-3 text-xs text-tertiary">
+                            {t('patient.autoMatch.noServicesAvailable')}
+                          </div>
+                        ) : (
+                          <select
+                            id="auto-match-service"
+                            value={selectedService}
+                            onChange={(e) => setSelectedService(e.target.value)}
+                            className="w-full neu-inset rounded-xl px-3.5 py-3 text-xs sm:text-sm font-bold text-slate-900 dark:text-white bg-transparent border border-white/60 dark:border-white/10"
+                          >
+                            {services.map((s) => (
+                              <option key={s.service} value={s.service} className="text-slate-900">
+                                {translateService(s.service)} ({s.duration_minutes} mins)
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+
+                      {/* Mon-Sat Date Picker + 30-min Slots */}
+                      <div className="neu-inset rounded-2xl p-3.5 space-y-3 border border-white/60 dark:border-white/5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-2xs font-extrabold uppercase tracking-wider text-tertiary">
+                            {t('patient.autoMatch.scheduleHeading')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowCustomDatePicker((prev) => !prev)}
+                            className="neu-btn px-2.5 py-1 rounded-lg text-2xs font-extrabold text-link dark:text-primary-400 cursor-pointer"
+                          >
+                            {showCustomDatePicker
+                              ? t('patient.providers.hideCalendarBtn')
+                              : t('patient.providers.moreDatesBtn')}
+                          </button>
+                        </div>
+
+                        <div
+                          className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5"
+                          role="listbox"
+                          aria-label={t('patient.providers.appointmentDatesAria')}
+                        >
+                          {visibleDateChips.map((opt) => {
+                            const active = selectedDate === opt.key;
+                            return (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                role="option"
+                                aria-selected={active}
+                                onClick={() => {
+                                  setSelectedDate(opt.key);
+                                  setSelectedTime('');
+                                }}
+                                className={`min-w-[4.125rem] min-h-[3.125rem] flex-1 rounded-xl py-2 px-2 text-center cursor-pointer shrink-0 transition-all ${
+                                  active
+                                    ? 'bg-primary text-white dark:bg-primary-400 dark:text-neu-fg shadow-md'
+                                    : 'neu-flat-sm text-slate-800 dark:text-slate-100 border border-white/70 dark:border-white/5'
+                                }`}
+                              >
+                                <span className={`block text-2xs font-bold uppercase ${active ? 'opacity-90' : 'text-tertiary'}`}>
+                                  {opt.dayShort}
+                                </span>
+                                <span className="block text-xs font-extrabold tabular-nums mt-0.5">
+                                  {opt.monthShort} {opt.dayNum}
+                                </span>
+                              </button>
+                            );
+                          })}
+                          {isCustomDateSelected && customDateObj && (
+                            <button
+                              type="button"
+                              role="option"
+                              aria-selected={true}
+                              onClick={() => setShowCustomDatePicker(true)}
+                              className="min-w-[4.125rem] flex-1 rounded-xl py-2 px-2 text-center bg-primary text-white shrink-0"
+                            >
+                              <span className="block text-2xs font-bold uppercase opacity-90">
+                                {customDateObj.toLocaleDateString(locale, { weekday: 'short' })}
+                              </span>
+                              <span className="block text-xs font-extrabold tabular-nums mt-0.5">
+                                {customDateObj.toLocaleDateString(locale, { month: 'short', day: 'numeric' })}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+
+                        {showCustomDatePicker && (
+                          <div className="neu-flat-sm rounded-xl px-3 py-2 flex items-center justify-between gap-2 border border-white/70 dark:border-white/5">
+                            <label htmlFor="auto-match-custom-date" className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                              {t('patient.providers.jumpToDateLabel')}
+                            </label>
+                            <input
+                              id="auto-match-custom-date"
+                              type="date"
+                              min={getNextBookableDateKey(new Date(), WORKING_HOURS_END)}
+                              value={selectedDate}
+                              onChange={(e) => {
+                                if (!e.target.value) return;
+                                if (isSundayDate(e.target.value)) {
+                                  toast.error(t('patient.providers.sundayDateError'));
+                                  return;
+                                }
+                                setSelectedDate(e.target.value);
+                                setSelectedTime('');
+                              }}
+                              className="bg-transparent text-xs font-extrabold text-slate-900 dark:text-white cursor-pointer"
+                            />
+                          </div>
+                        )}
+
+                        {/* AM / PM switch */}
+                        <div className="grid grid-cols-2 gap-1.5 neu-flat-sm p-1 rounded-xl">
+                          <button
+                            type="button"
+                            onClick={() => setSlotPeriod('am')}
+                            className={`py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                              slotPeriod === 'am'
+                                ? 'bg-primary text-white'
+                                : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {t('patient.providers.morningPeriod')} ({morningSlots.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSlotPeriod('pm')}
+                            className={`py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                              slotPeriod === 'pm'
+                                ? 'bg-primary text-white'
+                                : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {t('patient.providers.afternoonPeriod')} ({afternoonSlots.length})
+                          </button>
+                        </div>
+
+                        {periodSlots.length === 0 ? (
+                          <p className="text-xs text-tertiary text-center py-2">
+                            {t('patient.providers.noSlotsDate')}
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            {periodSlots.map((slot) => {
+                              const active = selectedTime === slot.time;
+                              return (
+                                <button
+                                  key={slot.time}
+                                  type="button"
+                                  onClick={() => setSelectedTime(slot.time)}
+                                  className={`min-h-[2.75rem] py-2 px-2 rounded-xl text-xs font-extrabold tabular-nums transition-all cursor-pointer ${
+                                    active
+                                      ? 'bg-primary text-white shadow-md'
+                                      : 'neu-flat-sm text-slate-800 dark:text-slate-100 border border-white/75 dark:border-white/5'
+                                  }`}
+                                >
+                                  {slot.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Confirmed GPS Pin Location */}
+                      <button
+                        type="button"
+                        onClick={onOpenDestinationModal}
+                        className="w-full neu-flat-sm rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-left cursor-pointer border border-white/75 dark:border-white/10"
+                      >
+                        <div className="min-w-0 flex-1 pr-3">
+                          <span className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block">
+                            {t('patient.providers.visitLocationLabel')}
+                          </span>
+                          <p className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
+                            {visitDestination?.address ||
+                              patientHome?.address ||
+                              t('patient.providers.setVisitLocationPrompt')}
+                          </p>
+                          <p
+                            className={`text-xs font-semibold mt-0.5 ${
+                              destinationConfirmed
+                                ? 'text-success dark:text-success-dark'
+                                : 'text-warning dark:text-warning-dark'
+                            }`}
+                          >
+                            {destinationConfirmed
+                              ? t('patient.autoMatch.pinConfirmedLabel')
+                              : t('patient.providers.tapToSetAddress')}
+                          </p>
+                        </div>
+                        <span className="neu-btn px-2.5 py-1.5 rounded-xl text-xs font-extrabold text-link shrink-0">
+                          {t('patient.providers.changeBtn')}
+                        </span>
+                      </button>
+
+                      {/* Optional Notes */}
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="auto-match-notes"
+                          className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block"
+                        >
+                          {t('patient.providers.notesInputLabel')}
+                        </label>
+                        <input
+                          id="auto-match-notes"
+                          type="text"
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                          placeholder={t('patient.providers.notesInputPlaceholder')}
+                          className="w-full neu-inset rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent border border-white/60 dark:border-white/10"
+                        />
+                      </div>
+
+                      {/* Required Consent Checkbox */}
+                      <label
+                        htmlFor="auto-match-consent"
+                        className={`rounded-2xl p-3 flex items-start gap-3 border cursor-pointer select-none ${
+                          consent
+                            ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300/70 dark:border-emerald-800/60'
+                            : 'neu-flat-sm border-white/75 dark:border-white/10'
+                        }`}
+                      >
+                        <input
+                          id="auto-match-consent"
+                          type="checkbox"
+                          checked={consent}
+                          onChange={(e) => setConsent(e.target.checked)}
+                          className="w-4 h-4 rounded accent-primary mt-0.5 cursor-pointer shrink-0"
+                        />
+                        <span className="text-xs text-slate-600 dark:text-slate-300 leading-snug">
+                          {t('patient.autoMatch.consentText')}
+                        </span>
+                      </label>
+                    </div>
+
+                    {/* Sticky Footer */}
+                    <div className="shrink-0 px-4 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-200/75 dark:border-white/10 bg-surface-shell/95 backdrop-blur-md">
+                      <div className="grid grid-cols-[100px_1fr] gap-2.5">
+                        <button
+                          type="button"
+                          onClick={onClose}
+                          disabled={submitting}
+                          className="neu-btn min-h-[2.875rem] rounded-2xl text-xs font-extrabold text-slate-600 dark:text-slate-300 cursor-pointer"
+                        >
+                          {t('patient.common.cancel')}
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={submitting || loadingServices || services.length === 0}
+                          data-testid="auto-match-submit"
+                          className="neu-btn-primary min-h-[2.875rem] px-4 rounded-2xl text-xs sm:text-sm font-extrabold shadow-card flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                        >
+                          {submitting ? (
+                            <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Broadcast className="w-4 h-4" aria-hidden="true" />
+                          )}
+                          <span>{t('patient.autoMatch.findCaregiverBtn')}</span>
+                          {!submitting && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
+                        </button>
+                      </div>
+                    </div>
+                  </motion.form>
+                ) : (
+                  <motion.div
+                    key="auto-match-waiting"
+                    initial={prefersReducedMotion ? false : { opacity: 0, x: 16 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, x: 16 }}
+                    data-testid="auto-match-waiting"
+                    className="flex-1 min-h-0 flex flex-col"
+                  >
+                    <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-6 text-center space-y-5">
+                      {activeMatch.status === 'searching' && (
+                        <>
+                          <div className="relative w-24 h-24 mx-auto flex items-center justify-center">
+                            {!prefersReducedMotion && (
+                              <span className="absolute inset-0 rounded-full bg-primary/20 animate-ping" />
+                            )}
+                            <div className="relative w-20 h-20 rounded-full neu-flat flex items-center justify-center text-link dark:text-primary-400">
+                              <Broadcast className="w-9 h-9" weight="duotone" aria-hidden="true" />
+                            </div>
+                          </div>
+                          <div className="space-y-1.5">
+                            <h3 className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                              {activeMatch.radius_expanded_count > 0
+                                ? t('patient.autoMatch.wideningHeading')
+                                : t('patient.autoMatch.searchingHeading')}
+                            </h3>
+                            <p className="text-xs sm:text-sm text-tertiary max-w-sm mx-auto leading-relaxed">
+                              {activeMatch.radius_expanded_count > 0
+                                ? t('patient.autoMatch.wideningBody')
+                                : t('patient.autoMatch.searchingBody')}
+                            </p>
+                          </div>
+                        </>
+                      )}
+
+                      {activeMatch.status === 'matched' && (
+                        <>
+                          <div className="w-20 h-20 mx-auto rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                            <CheckCircle className="w-11 h-11" weight="duotone" aria-hidden="true" />
+                          </div>
+                          <div className="space-y-1.5">
+                            <h3 className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                              {t('patient.autoMatch.matchedHeading')}
+                            </h3>
+                            <p className="text-xs sm:text-sm text-tertiary max-w-sm mx-auto">
+                              {matchedProviderName
+                                ? t('patient.autoMatch.matchedWithProviderBody', { name: matchedProviderName })
+                                : t('patient.autoMatch.matchedBody')}
+                            </p>
+                          </div>
+                        </>
+                      )}
+
+                      {activeMatch.status === 'expired' && (
+                        <>
+                          <div className="w-20 h-20 mx-auto rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                            <WarningCircle className="w-11 h-11" weight="duotone" aria-hidden="true" />
+                          </div>
+                          <div className="space-y-1.5">
+                            <h3 className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                              {t('patient.autoMatch.expiredHeading')}
+                            </h3>
+                            <p className="text-xs sm:text-sm text-tertiary max-w-sm mx-auto">
+                              {t('patient.autoMatch.expiredBody')}
+                            </p>
+                          </div>
+                        </>
+                      )}
+
+                      {activeMatch.status === 'cancelled' && (
+                        <>
+                          <div className="w-20 h-20 mx-auto rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-500 flex items-center justify-center">
+                            <X className="w-9 h-9" aria-hidden="true" />
+                          </div>
+                          <div className="space-y-1.5">
+                            <h3 className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                              {t('patient.autoMatch.cancelledHeading')}
+                            </h3>
+                            <p className="text-xs sm:text-sm text-tertiary max-w-sm mx-auto">
+                              {t('patient.autoMatch.cancelledBody')}
+                            </p>
+                          </div>
+                        </>
+                      )}
+
+                      {/* Compact Request Summary */}
+                      <div className="neu-inset rounded-2xl p-4 text-left space-y-2 border border-white/60 dark:border-white/5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-tertiary font-bold">{t('patient.providers.serviceTypeLabel')}</span>
+                          <span className="font-extrabold text-slate-900 dark:text-white">
+                            {translateService(activeMatch.service)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-tertiary font-bold inline-flex items-center gap-1">
+                            <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                            {t('patient.providers.dateLabel')}
+                          </span>
+                          <span className="font-extrabold text-slate-900 dark:text-white">
+                            {formatMatchDate(activeMatch.visit_date)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-tertiary font-bold inline-flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                            {t('patient.providers.arrivalWindowLabel')}
+                          </span>
+                          <span className="font-extrabold text-slate-900 dark:text-white tabular-nums">
+                            {formatSlotLabel(activeMatch.visit_time, activeMatch.duration_minutes || 30)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-tertiary font-bold inline-flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                            {t('patient.autoMatch.areaLabel')}
+                          </span>
+                          <span className="font-extrabold text-slate-900 dark:text-white">
+                            {activeMatch.approximate_area || 'Muntinlupa City'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Waiting Footer */}
+                    <div className="shrink-0 px-4 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-200/75 dark:border-white/10 bg-surface-shell/95 backdrop-blur-md">
+                      {activeMatch.status === 'searching' && (
+                        <button
+                          type="button"
+                          disabled={cancelling}
+                          onClick={handleCancelSearch}
+                          data-testid="auto-match-cancel"
+                          className="w-full neu-btn min-h-[2.875rem] rounded-2xl text-xs sm:text-sm font-extrabold text-danger dark:text-red-400 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                        >
+                          {cancelling && <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                          <span>{t('patient.autoMatch.cancelSearchBtn')}</span>
+                        </button>
+                      )}
+
+                      {activeMatch.status === 'matched' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            navigate('/patient/requests');
+                          }}
+                          className="w-full neu-btn-primary min-h-[2.875rem] rounded-2xl text-xs sm:text-sm font-extrabold cursor-pointer"
+                        >
+                          {t('patient.autoMatch.viewMyRequestsBtn')}
+                        </button>
+                      )}
+
+                      {(activeMatch.status === 'expired' || activeMatch.status === 'cancelled') && (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={onClose}
+                            className="neu-btn min-h-[2.875rem] rounded-2xl text-xs font-extrabold text-slate-600 dark:text-slate-300 cursor-pointer"
+                          >
+                            {t('patient.autoMatch.browseManuallyBtn')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={resetToForm}
+                            className="neu-btn-primary min-h-[2.875rem] rounded-2xl text-xs font-extrabold cursor-pointer"
+                          >
+                            {t('patient.autoMatch.tryAnotherTimeBtn')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          </motion.div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}

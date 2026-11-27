@@ -1,0 +1,238 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import AutoMatchModal from './AutoMatchModal';
+
+const navigateMock = vi.hoisted(() => vi.fn());
+const toastMock = vi.hoisted(() => {
+  const fn = vi.fn();
+  fn.error = vi.fn();
+  fn.success = vi.fn();
+  return fn;
+});
+
+const matchingState = vi.hoisted(() => {
+  let realtimeHandler = null;
+  const getMatchableServices = vi.fn();
+  const createMatchRequest = vi.fn();
+  const cancelMatchRequest = vi.fn();
+  const getActiveMatchRequest = vi.fn();
+  const removeChannel = vi.fn();
+  const channel = vi.fn(() => {
+    const ch = {
+      on: vi.fn((_event, _filter, cb) => {
+        realtimeHandler = cb;
+        return ch;
+      }),
+      subscribe: vi.fn(() => ch),
+    };
+    return ch;
+  });
+  const from = vi.fn((table) => {
+    if (table === 'users') {
+      return {
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn(async () => ({ data: { full_name: 'Nurse Maria' }, error: null })),
+          })),
+        })),
+      };
+    }
+    return {
+      select: vi.fn(() => ({
+        eq: vi.fn(() => ({
+          maybeSingle: vi.fn(async () => ({ data: null, error: null })),
+        })),
+      })),
+    };
+  });
+  return {
+    getRealtimeHandler: () => realtimeHandler,
+    getMatchableServices,
+    createMatchRequest,
+    cancelMatchRequest,
+    getActiveMatchRequest,
+    channel,
+    removeChannel,
+    from,
+  };
+});
+
+vi.mock('react-router-dom', async () => {
+  const actual = await vi.importActual('react-router-dom');
+  return { ...actual, useNavigate: () => navigateMock };
+});
+vi.mock('react-hot-toast', () => ({ default: toastMock }));
+vi.mock('../services/matchingService', () => ({
+  getMatchableServices: matchingState.getMatchableServices,
+  createMatchRequest: matchingState.createMatchRequest,
+  cancelMatchRequest: matchingState.cancelMatchRequest,
+  getActiveMatchRequest: matchingState.getActiveMatchRequest,
+}));
+vi.mock('@/lib/supabase', () => ({
+  supabase: {
+    channel: matchingState.channel,
+    removeChannel: matchingState.removeChannel,
+    from: matchingState.from,
+  },
+}));
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'pat-1', role: 'patient' } }),
+}));
+vi.mock('@/contexts/LanguageContext', () => ({
+  useLanguage: () => ({
+    t: (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key),
+    isTagalog: false,
+    translateService: (s) => s,
+  }),
+}));
+
+const confirmedPin = {
+  lat: 14.4195,
+  lng: 121.0419,
+  address: '12 Acacia Ave, Ayala Alabang',
+  confirmed: true,
+};
+
+describe('AutoMatchModal', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    matchingState.getActiveMatchRequest.mockResolvedValue(null);
+    matchingState.getMatchableServices.mockResolvedValue([
+      { service: 'Nursing Care', duration_minutes: 60, provider_count: 2 },
+      { service: 'Stroke Rehab', duration_minutes: 30, provider_count: 4 },
+    ]);
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('loads matchable services, submits create_match_request, shows live searching/widening/matched states, and redirects', async () => {
+    matchingState.createMatchRequest.mockResolvedValue({
+      id: 'mr-1',
+      status: 'searching',
+      dispatched: 1,
+      radius_multiplier: 1,
+      approximate_area: 'Ayala Alabang',
+    });
+
+    const onClose = vi.fn();
+    render(
+      <MemoryRouter>
+        <AutoMatchModal
+          isOpen={true}
+          onClose={onClose}
+          patientHome={confirmedPin}
+          visitDestination={confirmedPin}
+          onOpenDestinationModal={vi.fn()}
+          onActiveSearchChange={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    // Loads exact matchable services from RPC
+    const select = await screen.findByLabelText('patient.providers.serviceTypeLabel');
+    expect(select).toHaveValue('Nursing Care');
+    expect(screen.getByText('Stroke Rehab (30 mins)')).toBeInTheDocument();
+
+    // Pick a future Mon-Sat date chip (2nd chip is guaranteed future full day)
+    const dateChips = screen.getAllByRole('option');
+    fireEvent.click(dateChips[1]);
+
+    // Pick a time slot & check consent
+    const slot9am = await screen.findByRole('button', { name: /9:00 – 10:00 AM/i });
+    fireEvent.click(slot9am);
+    fireEvent.click(screen.getByLabelText('patient.autoMatch.consentText'));
+
+    // Submit -> calls create_match_request and enters waiting state
+    fireEvent.click(screen.getByTestId('auto-match-submit'));
+
+    await waitFor(() => {
+      expect(matchingState.createMatchRequest).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('auto-match-waiting')).toBeInTheDocument();
+    });
+    expect(screen.getByText('patient.autoMatch.searchingHeading')).toBeInTheDocument();
+
+    // Realtime reports radius expansion
+    await act(async () => {
+      matchingState.getRealtimeHandler()({
+        new: {
+          id: 'mr-1',
+          service: 'Nursing Care',
+          duration_minutes: 60,
+          visit_date: '2030-01-15',
+          visit_time: '09:00:00',
+          approximate_area: 'Ayala Alabang',
+          status: 'searching',
+          radius_multiplier: 1.5,
+          radius_expanded_count: 1,
+        },
+      });
+    });
+    expect(screen.getByText('patient.autoMatch.wideningHeading')).toBeInTheDocument();
+
+    // Realtime reports matched -> displays matched provider and redirects to /patient/requests
+    await act(async () => {
+      matchingState.getRealtimeHandler()({
+        new: {
+          id: 'mr-1',
+          service: 'Nursing Care',
+          duration_minutes: 60,
+          visit_date: '2030-01-15',
+          visit_time: '09:00:00',
+          approximate_area: 'Ayala Alabang',
+          status: 'matched',
+          matched_provider_id: 'prov-1',
+          matched_request_id: 'req-1',
+        },
+      });
+    });
+    expect(await screen.findByText('patient.autoMatch.matchedHeading')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalledWith('/patient/requests');
+    }, { timeout: 2500 });
+  });
+
+  it('cancels an active search mid-flight via cancel_match_request and rejects Sunday date input', async () => {
+    matchingState.getActiveMatchRequest.mockResolvedValue({
+      id: 'mr-2',
+      service: 'Nursing Care',
+      duration_minutes: 60,
+      visit_date: '2030-01-15',
+      visit_time: '10:00:00',
+      approximate_area: 'Alabang',
+      status: 'searching',
+      radius_expanded_count: 0,
+    });
+    matchingState.cancelMatchRequest.mockResolvedValue({ ok: true, id: 'mr-2', status: 'cancelled' });
+
+    render(
+      <MemoryRouter>
+        <AutoMatchModal
+          isOpen={true}
+          onClose={vi.fn()}
+          patientHome={confirmedPin}
+          visitDestination={confirmedPin}
+          onOpenDestinationModal={vi.fn()}
+          onActiveSearchChange={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    const cancelBtn = await screen.findByTestId('auto-match-cancel');
+    fireEvent.click(cancelBtn);
+
+    await waitFor(() => {
+      expect(matchingState.cancelMatchRequest).toHaveBeenCalledWith('mr-2');
+      expect(screen.getByText('patient.autoMatch.cancelledHeading')).toBeInTheDocument();
+    });
+
+    // Return to form and verify Sunday custom date rejection
+    fireEvent.click(screen.getByText('patient.autoMatch.tryAnotherTimeBtn'));
+    fireEvent.click(await screen.findByText('patient.providers.moreDatesBtn'));
+    const customDate = document.getElementById('auto-match-custom-date');
+    fireEvent.change(customDate, { target: { value: '2030-01-20' } }); // Sunday
+    expect(toastMock.error).toHaveBeenCalledWith('patient.providers.sundayDateError');
+  });
+});

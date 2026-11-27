@@ -18,6 +18,7 @@ import {
   CaretDown,
   CaretUp,
   WarningCircle,
+  Sparkle,
 } from '@phosphor-icons/react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import confetti from 'canvas-confetti';
@@ -33,6 +34,7 @@ import { EmptyState, Sheet, SheetContent, SheetTitle, SheetDescription, BrandSuc
 import { ReviewCard } from '@/shared/components';
 import { usePresence } from '@/contexts/PresenceContext';
 import { VisitDestinationModal } from '@/features/tracking/components';
+import AutoMatchModal from '@/features/matching/components/AutoMatchModal';
 import { ensurePatientCoords } from '@/features/tracking/services/geocoding';
 import {
   bookVisitWithConsent,
@@ -202,6 +204,8 @@ const PatientProviders = () => {
   const [patientHome, setPatientHome] = useState(null);
   const [visitDestination, setVisitDestination] = useState(null);
   const [destinationModalOpen, setDestinationModalOpen] = useState(false);
+  const [autoMatchOpen, setAutoMatchOpen] = useState(false);
+  const [hasActiveAutoMatch, setHasActiveAutoMatch] = useState(false);
   const [showCustomDatePicker, setShowCustomDatePicker] = useState(false);
   const [slotPeriod, setSlotPeriod] = useState('am');
   const watchedDate = watch('date');
@@ -560,7 +564,7 @@ const PatientProviders = () => {
   }, [selectedProvider, availableSlots, watchedTime, loadingSlots, bookingStep, setValue, t]);
 
   // Toggle body class when modals open to hide bottom nav
-  useBodyScrollLock(Boolean(selectedProvider || viewingProvider));
+  useBodyScrollLock(Boolean(selectedProvider || viewingProvider || autoMatchOpen));
 
   const allSpecialties = useMemo(() => {
     const set = new Set();
@@ -882,13 +886,28 @@ const PatientProviders = () => {
 
         {/* Page Header + Unified Search & 50/50 Filter Bar */}
         <section className="space-y-3.5 relative z-20">
-          <div className="px-0.5">
-            <h1 className="font-display font-extrabold tracking-tight text-2xl md:text-3xl text-slate-900 dark:text-white text-balance">
-              {t('patient.providers.pageTitle')}
-            </h1>
-            <p className="text-sm text-tertiary mt-1 max-w-2xl leading-relaxed">
-              {t('patient.providers.pageSubtitle')}
-            </p>
+          <div className="px-0.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h1 className="font-display font-extrabold tracking-tight text-2xl md:text-3xl text-slate-900 dark:text-white text-balance">
+                {t('patient.providers.pageTitle')}
+              </h1>
+              <p className="text-sm text-tertiary mt-1 max-w-2xl leading-relaxed">
+                {t('patient.providers.pageSubtitle')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAutoMatchOpen(true)}
+              data-testid="find-caregiver-btn"
+              className="neu-btn-primary min-h-[2.875rem] px-4 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold shadow-card inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
+            >
+              <Sparkle className="w-4 h-4 shrink-0" weight="duotone" aria-hidden="true" />
+              <span>
+                {hasActiveAutoMatch
+                  ? t('patient.autoMatch.resumeCtaBtn')
+                  : t('patient.autoMatch.ctaBtn')}
+              </span>
+            </button>
           </div>
 
           {/* Control Surface: Search Input + Specialty & Sort Controls */}
@@ -2774,6 +2793,15 @@ const PatientProviders = () => {
           )}
         </SheetContent>
       </Sheet>
+
+      <AutoMatchModal
+        isOpen={autoMatchOpen}
+        onClose={() => setAutoMatchOpen(false)}
+        patientHome={patientHome}
+        visitDestination={visitDestination}
+        onOpenDestinationModal={() => setDestinationModalOpen(true)}
+        onActiveSearchChange={setHasActiveAutoMatch}
+      />
 
       <VisitDestinationModal
         isOpen={destinationModalOpen}
