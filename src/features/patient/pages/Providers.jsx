@@ -41,7 +41,14 @@ import {
   shouldClearSelectedBookingSlot,
   startBookingAvailabilityRefresh,
 } from '@/features/patient/services/booking';
-import { toLocalDateKey, parseLocalDate, formatSlotLabel } from '@/lib/localDate';
+import {
+  toLocalDateKey,
+  parseLocalDate,
+  formatSlotLabel,
+  isSundayDate,
+  getNextBookableDateKey,
+  getBookableDateOptions,
+} from '@/lib/localDate';
 import { getServiceDurationMinutes, getServiceSlotsCount } from '@/config/constants';
 import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
@@ -137,7 +144,11 @@ const PatientProviders = () => {
 
   const bookingSchema = useMemo(() => z.object({
     service: z.string().min(1, t('patient.providers.selectServiceError')),
-    date: z.string().min(1, t('patient.providers.selectDateError')).refine(d => d >= new Date().toLocaleDateString('en-CA'), t('patient.providers.pastDateError')),
+    date: z
+      .string()
+      .min(1, t('patient.providers.selectDateError'))
+      .refine(d => d >= new Date().toLocaleDateString('en-CA'), t('patient.providers.pastDateError'))
+      .refine(d => !isSundayDate(d), t('patient.providers.sundayDateError')),
     time: z.string().min(1, t('patient.providers.selectTimeError')),
     notes: z.string().optional(),
     consent: z.literal(true, { errorMap: () => ({ message: t('patient.providers.consentRequiredError') }) }),
@@ -218,46 +229,21 @@ const PatientProviders = () => {
   const watchedConsent = watch('consent');
   const watchedNotes = watch('notes');
 
-  const dateOptions = useMemo(() => {
-    const list = [];
-    const now = new Date();
-    const currentHour = now.getHours();
-
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(now);
-      d.setDate(d.getDate() + i);
-      const key = toLocalDateKey(d);
-      const isToday = i === 0;
-      const isTomorrow = i === 1;
-
-      if (isToday && currentHour >= WORKING_HOURS_END) {
-        continue;
-      }
-
-      const weekdayShort = d.toLocaleDateString(locale, { weekday: 'short' });
-      const monthShort = d.toLocaleDateString(locale, { month: 'short' });
-      const dayNum = d.getDate();
-      const fullDate = d.toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' });
-      const label = isToday
-        ? t('patient.cancelReschedule.todayDateLabel', { date: `${monthShort} ${dayNum}` })
-        : isTomorrow
-          ? t('patient.cancelReschedule.tomorrowDateLabel', { date: fullDate })
-          : fullDate;
-
-      list.push({
-        key,
-        label,
-        isToday,
-        isTomorrow,
-        dayShort: isToday ? t('patient.cancelReschedule.today') : isTomorrow ? t('patient.cancelReschedule.tmrw') : weekdayShort,
-        weekdayShort,
-        monthShort,
-        dayNum,
-        fullDate,
-      });
-    }
-    return list;
-  }, [locale, t]);
+  const dateOptions = useMemo(
+    () =>
+      getBookableDateOptions({
+        count: 6,
+        closingHour: WORKING_HOURS_END,
+        locale,
+        labels: {
+          today: t('patient.cancelReschedule.today'),
+          tomorrow: t('patient.cancelReschedule.tmrw'),
+          todayDateLabel: (date) => t('patient.cancelReschedule.todayDateLabel', { date }),
+          tomorrowDateLabel: (date) => t('patient.cancelReschedule.tomorrowDateLabel', { date }),
+        },
+      }),
+    [locale, t]
+  );
 
   const formatBookingDateLabel = (dateStr) => {
     if (!dateStr) return t('patient.providers.selectDatePrompt');
@@ -502,7 +488,7 @@ const PatientProviders = () => {
   }, [viewingProvider]);
 
   useEffect(() => {
-    if (!selectedProvider || !selectedProvider.id || !watchedDate || bookingStep === 'done') {
+    if (!selectedProvider || !selectedProvider.id || !watchedDate || isSundayDate(watchedDate) || bookingStep === 'done') {
       setAvailableSlots([]);
       setLoadingSlots(false);
       if (!selectedProvider) availabilityContextRef.current = null;
@@ -652,15 +638,7 @@ const PatientProviders = () => {
         });
       });
     }
-    const initialDate = (() => {
-      const now = new Date();
-      if (now.getHours() >= WORKING_HOURS_END) {
-        const tmr = new Date(now);
-        tmr.setDate(tmr.getDate() + 1);
-        return toLocalDateKey(tmr);
-      }
-      return toLocalDateKey(now);
-    })();
+    const initialDate = getNextBookableDateKey(new Date(), WORKING_HOURS_END);
 
     setShowCustomDatePicker(false);
     reset({
@@ -1676,10 +1654,14 @@ const PatientProviders = () => {
                                       <input
                                         id="booking-custom-date"
                                         type="date"
-                                        min={toLocalDateKey()}
+                                        min={getNextBookableDateKey(new Date(), WORKING_HOURS_END)}
                                         value={watchedDate || ''}
                                         onChange={(e) => {
                                           if (!e.target.value) return;
+                                          if (isSundayDate(e.target.value)) {
+                                            toast.error(t('patient.providers.sundayDateError'));
+                                            return;
+                                          }
                                           setValue('date', e.target.value, { shouldValidate: true });
                                           setValue('time', '');
                                         }}

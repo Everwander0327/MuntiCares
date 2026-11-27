@@ -12,7 +12,15 @@ import {
 import { supabase } from '@/lib/supabase';
 import toast from 'react-hot-toast';
 import { WORKING_HOURS, getServiceDurationMinutes } from '@/config/constants';
-import { slotsOverlap, toLocalDateKey, formatSlotLabel, parseLocalDate } from '@/lib/localDate';
+import {
+  slotsOverlap,
+  toLocalDateKey,
+  formatSlotLabel,
+  parseLocalDate,
+  isSundayDate,
+  getNextBookableDateKey,
+  getBookableDateOptions,
+} from '@/lib/localDate';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { useLanguage } from '@/contexts/LanguageContext';
 
@@ -103,46 +111,21 @@ const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) =
   const [loadingSlots, setLoadingSlots] = useState(false);
   const prefersReducedMotion = useReducedMotion();
 
-  const dateOptions = useMemo(() => {
-    const list = [];
-    const now = new Date();
-    const currentHour = now.getHours();
-
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(now);
-      d.setDate(d.getDate() + i);
-      const key = toLocalDateKey(d);
-      const isToday = i === 0;
-      const isTomorrow = i === 1;
-
-      if (isToday && currentHour >= WORKING_HOURS_END) {
-        continue;
-      }
-
-      const weekdayShort = d.toLocaleDateString(dateLocale, { weekday: 'short' });
-      const monthShort = d.toLocaleDateString(dateLocale, { month: 'short' });
-      const dayNum = d.getDate();
-      const fullDate = d.toLocaleDateString(dateLocale, { weekday: 'short', month: 'short', day: 'numeric' });
-      const label = isToday
-        ? t('patient.cancelReschedule.todayDateLabel', { date: `${monthShort} ${dayNum}` })
-        : isTomorrow
-          ? t('patient.cancelReschedule.tomorrowDateLabel', { date: fullDate })
-          : fullDate;
-
-      list.push({
-        key,
-        label,
-        isToday,
-        isTomorrow,
-        dayShort: isToday ? t('patient.cancelReschedule.today') : isTomorrow ? t('patient.cancelReschedule.tmrw') : weekdayShort,
-        weekdayShort,
-        monthShort,
-        dayNum,
-        fullDate,
-      });
-    }
-    return list;
-  }, [dateLocale, t]);
+  const dateOptions = useMemo(
+    () =>
+      getBookableDateOptions({
+        count: 6,
+        closingHour: WORKING_HOURS_END,
+        locale: dateLocale,
+        labels: {
+          today: t('patient.cancelReschedule.today'),
+          tomorrow: t('patient.cancelReschedule.tmrw'),
+          todayDateLabel: (date) => t('patient.cancelReschedule.todayDateLabel', { date }),
+          tomorrowDateLabel: (date) => t('patient.cancelReschedule.tomorrowDateLabel', { date }),
+        },
+      }),
+    [dateLocale, t]
+  );
 
   const currentHHMM = useMemo(() => normalizeHHMM(request?.time), [request?.time]);
 
@@ -183,7 +166,7 @@ const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) =
   }, [request?.durationMinutes, request?.duration_minutes, request?.service]);
 
   useEffect(() => {
-    if (mode !== 'reschedule' || !newDate || !request?.providerId) {
+    if (mode !== 'reschedule' || !newDate || isSundayDate(newDate) || !request?.providerId) {
       setAvailableSlots([]);
       return;
     }
@@ -274,12 +257,14 @@ const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) =
     setNavDir('right');
     setShowCustomDatePicker(false);
     const todayKey = toLocalDateKey();
+    const fallbackDate = dateOptions[0]?.key || getNextBookableDateKey(new Date(), WORKING_HOURS_END);
     const initialDate =
-      newDate ||
+      (newDate && !isSundayDate(newDate) ? newDate : '') ||
       (request?.date &&
+      !isSundayDate(request.date) &&
       (dateOptions.some((d) => d.key === request.date) || request.date > todayKey)
         ? request.date
-        : dateOptions[0]?.key || todayKey);
+        : fallbackDate);
     setNewDate(initialDate);
     setNewTime('');
     setMode('reschedule');
@@ -344,6 +329,10 @@ const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) =
     e.preventDefault();
     if (!newDate || !newTime) {
       toast.error(t('patient.cancelReschedule.selectDateTimeError'));
+      return;
+    }
+    if (isSundayDate(newDate)) {
+      toast.error(t('patient.providers.sundayDateError'));
       return;
     }
 
@@ -730,10 +719,14 @@ const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) =
                                 </span>
                                 <input
                                   type="date"
-                                  min={toLocalDateKey()}
+                                  min={getNextBookableDateKey(new Date(), WORKING_HOURS_END)}
                                   value={newDate}
                                   onChange={(e) => {
                                     if (!e.target.value) return;
+                                    if (isSundayDate(e.target.value)) {
+                                      toast.error(t('patient.providers.sundayDateError'));
+                                      return;
+                                    }
                                     setNewDate(e.target.value);
                                     setNewTime('');
                                   }}

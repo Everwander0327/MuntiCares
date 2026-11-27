@@ -25,6 +25,90 @@ export function toLocalDateKey(date = new Date()) {
   ].join('-');
 }
 
+/** True when the local calendar date falls on a Sunday (clinic closed). */
+export function isSundayDate(date) {
+  const d = date instanceof Date ? date : parseLocalDate(date);
+  if (!d || Number.isNaN(d.getTime())) return false;
+  return d.getDay() === 0;
+}
+
+/** True when the local calendar date is Monday through Saturday. */
+export function isBookableDate(date) {
+  const d = date instanceof Date ? date : parseLocalDate(date);
+  if (!d || Number.isNaN(d.getTime())) return false;
+  const day = d.getDay();
+  return day >= 1 && day <= 6;
+}
+
+/** Earliest Mon-Sat local date key on or after `now`, skipping today past closingHour. */
+export function getNextBookableDateKey(now = new Date(), closingHour = 17) {
+  const base = now instanceof Date ? new Date(now) : parseLocalDate(now);
+  if (!base || Number.isNaN(base.getTime())) return '';
+  const startOffset = base.getHours() >= closingHour ? 1 : 0;
+  for (let offset = startOffset; offset < startOffset + 14; offset += 1) {
+    const candidate = new Date(base);
+    candidate.setDate(base.getDate() + offset);
+    if (candidate.getDay() !== 0) {
+      return toLocalDateKey(candidate);
+    }
+  }
+  return '';
+}
+
+/**
+ * Generates upcoming Mon-Sat booking date chip options (skipping Sundays and
+ * skipping today once clinic closingHour is reached).
+ */
+export function getBookableDateOptions({
+  now = new Date(),
+  count = 6,
+  closingHour = 17,
+  locale = 'en-US',
+  labels = {},
+} = {}) {
+  const base = now instanceof Date ? new Date(now) : parseLocalDate(now);
+  if (!base || Number.isNaN(base.getTime())) return [];
+  const currentHour = base.getHours();
+  const list = [];
+
+  for (let i = 0; list.length < count && i < count + 14; i += 1) {
+    const d = new Date(base);
+    d.setDate(base.getDate() + i);
+    const isToday = i === 0;
+    const isTomorrow = i === 1;
+
+    if (isToday && currentHour >= closingHour) continue;
+    if (d.getDay() === 0) continue;
+
+    const key = toLocalDateKey(d);
+    const weekdayShort = d.toLocaleDateString(locale, { weekday: 'short' });
+    const monthShort = d.toLocaleDateString(locale, { month: 'short' });
+    const dayNum = d.getDate();
+    const fullDate = d.toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' });
+    const todayShort = labels.today || 'Today';
+    const tomorrowShort = labels.tomorrow || 'Tmrw';
+    const label = isToday
+      ? (labels.todayDateLabel ? labels.todayDateLabel(`${monthShort} ${dayNum}`) : `Today, ${monthShort} ${dayNum}`)
+      : isTomorrow
+        ? (labels.tomorrowDateLabel ? labels.tomorrowDateLabel(fullDate) : `Tomorrow, ${fullDate}`)
+        : fullDate;
+
+    list.push({
+      key,
+      label,
+      isToday,
+      isTomorrow,
+      dayShort: isToday ? todayShort : isTomorrow ? tomorrowShort : weekdayShort,
+      weekdayShort,
+      monthShort,
+      dayNum,
+      fullDate,
+    });
+  }
+
+  return list;
+}
+
 /** "08:00" / "8:00" / "08:00:00" -> minutes past midnight, or null when unparseable. */
 export function slotMinutes(time) {
   const match = /^(\d{1,2}):(\d{2})/.exec(String(time || '').trim());
