@@ -9,7 +9,7 @@ const BANNED_SOURCE = [
   { id: 'text-4xs', pattern: /\btext-4xs\b/ },
   { id: 'shadow-xs', pattern: /\bshadow-xs\b/ },
   { id: 'backdrop-blur-xs', pattern: /\bbackdrop-blur-xs\b/ },
-  { id: 'z-index-escalation', pattern: /z-\[\d{4,}\]/ },
+  { id: 'z-index-escalation', pattern: /\bz-\[-?\d+\]/ },
   { id: 'pure-black-hex', pattern: /#000(?![0-9a-fA-F])/ },
   {
     id: 'purple-classes',

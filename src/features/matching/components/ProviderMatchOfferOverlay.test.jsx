@@ -176,4 +176,45 @@ describe('ProviderMatchOfferOverlay', () => {
       expect(screen.queryByTestId('match-offer-overlay')).not.toBeInTheDocument();
     });
   });
+
+  it('uses z-overlay, locks body scroll, focuses Accept, blocks Escape, announces via aria-live, and shows queue count', async () => {
+    const first = { ...liveOffer(), id: 'offer-q1', expires_at: new Date(Date.now() + 12_000).toISOString() };
+    const second = { ...liveOffer(), id: 'offer-q2', expires_at: new Date(Date.now() + 50_000).toISOString() };
+    supabaseState.pendingOffers.data = [first, second];
+
+    render(
+      <MemoryRouter>
+        <ProviderMatchOfferOverlay />
+      </MemoryRouter>
+    );
+
+    const overlay = await screen.findByTestId('match-offer-overlay');
+    expect(overlay.className).toContain('z-overlay');
+    expect(overlay.className).not.toContain('z-[75]');
+    expect(document.body.classList.contains('modal-open')).toBe(true);
+    const describedById = overlay.getAttribute('aria-describedby');
+    expect(describedById).toBeTruthy();
+    expect(document.getElementById(describedById)?.textContent).toContain('provider.matching.offerSrDescription');
+
+    // Initial focus lands on Accept
+    const acceptBtn = screen.getByTestId('match-offer-accept');
+    await waitFor(() => expect(document.activeElement).toBe(acceptBtn));
+
+    // Escape is a no-op: neither accepts nor dismisses
+    fireEvent.keyDown(overlay, { key: 'Escape' });
+    expect(screen.getByTestId('match-offer-overlay')).toBeInTheDocument();
+    expect(supabaseState.rpc).not.toHaveBeenCalled();
+
+    // Queue badge shows Offer 1 of 2
+    expect(screen.getByTestId('match-offer-queue-badge')).toHaveTextContent('"current":1,"total":2');
+
+    // Assertive live region announced arrival
+    const liveRegion = screen.getByTestId('match-offer-live-region');
+    expect(liveRegion).toHaveAttribute('aria-live', 'assertive');
+    expect(liveRegion.textContent).toContain('provider.matching.offerArrivalAnnouncement');
+
+    // Progress bar uses scaleX transform (not width)
+    const bar = screen.getByTestId('match-offer-progress');
+    expect(bar.style.transform).toMatch(/^scaleX\(/);
+  });
 });

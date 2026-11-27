@@ -68,10 +68,21 @@ describe('C9 — overlays and tracker layers draw from the ramp', () => {
     ['src/features/tracking/components/VisitDestinationModal.jsx'],
     ['src/shared/components/FhirExportModal.jsx'],
     ['src/shared/components/FhirImportModal.jsx'],
-  ])('%s stacks on z-overlay', (rel) => {
+    ['src/features/matching/components/AutoMatchModal.jsx'],
+    ['src/features/matching/components/ProviderMatchOfferOverlay.jsx'],
+  ])('%s stacks on z-overlay without off-ramp z-[N] literals', (rel) => {
     const source = read(rel);
     expect(source).toContain('z-overlay');
     expect(source).not.toMatch(/\bz-50\b/);
+    expect(source).not.toMatch(/\bz-\[-?\d+\]/);
+  });
+
+  it('stacks ProviderMatchOfferOverlay above the live tracking dock, popovers, and tracker shell', () => {
+    const values = rampValues();
+    expect(read('src/features/matching/components/ProviderMatchOfferOverlay.jsx')).toContain('z-overlay');
+    expect(values.overlay).toBeGreaterThan(values.shell);
+    expect(values.overlay).toBeGreaterThan(values.dock);
+    expect(values.overlay).toBeGreaterThan(values.popover);
   });
 
   it('puts the tracker shell on the shell tier and the provider dock on the dock tier', () => {
@@ -92,12 +103,33 @@ describe('C9 — overlays and tracker layers draw from the ramp', () => {
   });
 });
 
+// Frozen pre-existing non-matching files awaiting ramp migration; no new off-ramp z-[N] is permitted.
+const LEGACY_OFF_RAMP_ALLOWLIST = new Set([
+  'src/features/chat/components/ChatWindow.jsx',
+  'src/features/chat/components/IncomingCallOverlay.jsx',
+  'src/features/patient/pages/Messages.jsx',
+  'src/features/provider/pages/Messages.jsx',
+  'src/shared/feedback/CookieConsent.jsx',
+]);
+
 describe('C9 — no ad-hoc escalation survives', () => {
   it('no z-[N] of 1000 or higher anywhere in src', () => {
     const offenders = [];
     for (const rel of sourceFiles()) {
       for (const match of read(rel).matchAll(/\bz-\[(\d+)\]/g)) {
         if (Number(match[1]) >= 1000) offenders.push(`${rel}: z-[${match[1]}]`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('no new off-ramp z-[N] values outside frozen legacy files', () => {
+    const offenders = [];
+    for (const rel of sourceFiles()) {
+      const normalized = rel.replace(/\\/g, '/');
+      if (LEGACY_OFF_RAMP_ALLOWLIST.has(normalized)) continue;
+      for (const match of read(rel).matchAll(/\bz-\[-?\d+\]/g)) {
+        offenders.push(`${normalized}: ${match[0]}`);
       }
     }
     expect(offenders).toEqual([]);

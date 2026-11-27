@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
@@ -13,9 +13,17 @@ import {
   SpinnerGap,
 } from '@phosphor-icons/react';
 import toast from 'react-hot-toast';
+import {
+  Dialog,
+  DialogPortal,
+  DialogOverlay,
+  DialogTitle,
+  DialogDescription,
+} from '@/shared/ui/dialog';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import { formatSlotLabel, parseLocalDate } from '@/lib/localDate';
 import { playToastSound } from '@/lib/audio';
 import {
@@ -50,8 +58,16 @@ export default function ProviderMatchOfferOverlay() {
   const [offers, setOffers] = useState([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [submittingAction, setSubmittingAction] = useState(null); // 'accept' | 'decline' | null
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const inFlightOfferRef = useRef(null);
   const soundedOfferIdsRef = useRef(new Set());
+  const announcedArrivalIdsRef = useRef(new Set());
+  const announcedUrgentIdsRef = useRef(new Set());
+  const acceptBtnRef = useRef(null);
+  const tRef = useRef(t);
+  tRef.current = t;
+  const translateServiceRef = useRef(translateService);
+  translateServiceRef.current = translateService;
 
   const locale = isTagalog ? 'tl-PH' : 'en-US';
   const providerId = user?.role === 'provider' ? user?.id : null;
@@ -145,17 +161,24 @@ export default function ProviderMatchOfferOverlay() {
     }
   }, [providerId, location.search, refreshOffers]);
 
+  const liveOffers = useMemo(
+    () => offers.filter((o) => o.status === 'pending' && computeRemainingSeconds(o.expires_at, nowMs) > 0),
+    [offers, nowMs]
+  );
+
   // Pick the active offer (preferring ?offer=<id> if present, else earliest-expiring live offer)
-  const activeOffer = useMemo(() => {
-    const live = offers.filter((o) => o.status === 'pending' && computeRemainingSeconds(o.expires_at, nowMs) > 0);
-    if (live.length === 0) return null;
+  const { activeOffer, activeIndex } = useMemo(() => {
+    if (liveOffers.length === 0) return { activeOffer: null, activeIndex: 0 };
     const requestedId = new URLSearchParams(location.search).get('offer');
     if (requestedId) {
-      const match = live.find((o) => o.id === requestedId);
-      if (match) return match;
+      const idx = liveOffers.findIndex((o) => o.id === requestedId);
+      if (idx !== -1) return { activeOffer: liveOffers[idx], activeIndex: idx };
     }
-    return live[0];
-  }, [offers, nowMs, location.search]);
+    return { activeOffer: liveOffers[0], activeIndex: 0 };
+  }, [liveOffers, location.search]);
+
+  // Lock body scroll and hide mobile bottom nav while an offer dialog is open
+  useBodyScrollLock(Boolean(providerId && activeOffer));
 
   // 250ms tick while an offer is on screen so countdown stays synced to server expires_at
   useEffect(() => {
@@ -184,33 +207,66 @@ export default function ProviderMatchOfferOverlay() {
     }
   }, [activeOffer]);
 
-  if (!providerId || !activeOffer) return null;
+  const remainingSeconds = activeOffer
+    ? computeRemainingSeconds(activeOffer.expires_at, nowMs)
+    : 0;
 
-  const remainingSeconds = computeRemainingSeconds(activeOffer.expires_at, nowMs);
-  const totalSeconds = computeTotalSeconds(activeOffer.created_at, activeOffer.expires_at);
-  const progressPct = Math.max(0, Math.min(100, (remainingSeconds / totalSeconds) * 100));
+  // Assertive screen-reader announcements on arrival and once at <= 15s remaining
+  useEffect(() => {
+    if (!activeOffer) {
+      setLiveAnnouncement('');
+      return;
+    }
 
-  const parsedDate = parseLocalDate(activeOffer.visit_date);
+    if (!announcedArrivalIdsRef.current.has(activeOffer.id)) {
+      announcedArrivalIdsRef.current.add(activeOffer.id);
+      setLiveAnnouncement(
+        tRef.current('provider.matching.offerArrivalAnnouncement', {
+          service: translateServiceRef.current(activeOffer.service),
+          area: activeOffer.approximate_area || 'Muntinlupa City',
+          seconds: remainingSeconds,
+        })
+      );
+      return;
+    }
+
+    if (remainingSeconds > 0 && remainingSeconds <= 15 && !announcedUrgentIdsRef.current.has(activeOffer.id)) {
+      announcedUrgentIdsRef.current.add(activeOffer.id);
+      setLiveAnnouncement(
+        tRef.current('provider.matching.offerUrgentAnnouncement', {
+          seconds: remainingSeconds,
+        })
+      );
+    }
+  }, [activeOffer, remainingSeconds]);
+
+  if (!providerId) return null;
+
+  const totalSeconds = activeOffer
+    ? computeTotalSeconds(activeOffer.created_at, activeOffer.expires_at)
+    : 60;
+  const progressRatio = Math.max(0, Math.min(1, remainingSeconds / totalSeconds));
+
+  const parsedDate = activeOffer ? parseLocalDate(activeOffer.visit_date) : null;
   const formattedDate = parsedDate
     ? parsedDate.toLocaleDateString(locale, {
         weekday: 'short',
         month: 'short',
         day: 'numeric',
       })
-    : activeOffer.visit_date;
-  const formattedTimeWindow = formatSlotLabel(
-    activeOffer.visit_time,
-    activeOffer.duration_minutes || 30
-  );
+    : activeOffer?.visit_date || '';
+  const formattedTimeWindow = activeOffer
+    ? formatSlotLabel(activeOffer.visit_time, activeOffer.duration_minutes || 30)
+    : '';
   const formattedDistance =
-    activeOffer.distance_km != null ? Number(activeOffer.distance_km).toFixed(1) : '0.0';
+    activeOffer?.distance_km != null ? Number(activeOffer.distance_km).toFixed(1) : '0.0';
 
   const removeOffer = (offerId) => {
     setOffers((prev) => prev.filter((o) => o.id !== offerId));
   };
 
   const handleAccept = async () => {
-    if (inFlightOfferRef.current === activeOffer.id || submittingAction || remainingSeconds <= 0) {
+    if (!activeOffer || inFlightOfferRef.current === activeOffer.id || submittingAction || remainingSeconds <= 0) {
       return;
     }
     inFlightOfferRef.current = activeOffer.id;
@@ -242,7 +298,7 @@ export default function ProviderMatchOfferOverlay() {
   };
 
   const handleDecline = async () => {
-    if (inFlightOfferRef.current === activeOffer.id || submittingAction) return;
+    if (!activeOffer || inFlightOfferRef.current === activeOffer.id || submittingAction) return;
     inFlightOfferRef.current = activeOffer.id;
     setSubmittingAction('decline');
     try {
@@ -257,155 +313,213 @@ export default function ProviderMatchOfferOverlay() {
     }
   };
 
-  const content = (
-    <AnimatePresence>
-      <motion.div
-        key={activeOffer.id}
-        initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0 }}
-        transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="match-offer-title"
-        data-testid="match-offer-overlay"
-        className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-md p-0 sm:p-4"
-      >
-        <motion.div
-          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 32, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.97 }}
-          transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: [0.32, 0.72, 0, 1] }}
-          className="neu-flat bg-surface-shell rounded-t-[2rem] sm:rounded-[2rem] w-full max-w-md overflow-hidden shadow-2xl border-t sm:border border-white/80 dark:border-white/10"
-        >
-          {/* Countdown Progress Bar */}
-          <div className="h-1.5 w-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
-            <div
-              className={`h-full transition-[width] duration-200 ease-linear ${
-                remainingSeconds <= 15 ? 'bg-danger' : 'bg-emerald-500'
-              }`}
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
+  return (
+    <>
+      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true" data-testid="match-offer-live-region">
+        {liveAnnouncement}
+      </div>
 
-          <div className="p-5 sm:p-6 space-y-4">
-            {/* Header + Countdown Pill */}
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-2xs font-extrabold uppercase tracking-wider">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping inline-block" aria-hidden="true" />
-                  <span>{t('provider.matching.newOfferBadge')}</span>
-                </div>
-                <h2
-                  id="match-offer-title"
-                  className="font-display text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-2 leading-tight"
+      {/* Keep AnimatePresence mounted outside the activeOffer conditional so exit animations execute. */}
+      <AnimatePresence>
+        {activeOffer && (
+          <Dialog
+            key={activeOffer.id}
+            open={true}
+            onOpenChange={() => {
+              // Escape and outside clicks are intentionally no-ops so timed offers are never
+              // accidentally accepted or silently dismissed toward 3-miss auto-offline.
+            }}
+          >
+            <DialogPortal forceMount>
+              <DialogOverlay asChild>
+                <motion.div
+                  initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
+                  className="fixed inset-0 z-overlay bg-slate-950/75 backdrop-blur-md"
+                />
+              </DialogOverlay>
+              <DialogPrimitive.Content
+                asChild
+                aria-modal="true"
+                onOpenAutoFocus={(event) => {
+                  event.preventDefault();
+                  acceptBtnRef.current?.focus();
+                }}
+                onEscapeKeyDown={(event) => event.preventDefault()}
+                onPointerDownOutside={(event) => event.preventDefault()}
+                onInteractOutside={(event) => event.preventDefault()}
+              >
+                <motion.div
+                  initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
+                  data-testid="match-offer-overlay"
+                  className="fixed inset-0 z-overlay flex items-end sm:items-center justify-center p-0 sm:p-4"
                 >
-                  {translateService(activeOffer.service)}
-                </h2>
-                <p className="text-xs font-bold text-link dark:text-primary-400 mt-0.5">
-                  {t('provider.matching.durationLabel', { mins: activeOffer.duration_minutes || 30 })}
-                </p>
-              </div>
+                  <motion.div
+                    initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 32, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.97 }}
+                    transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: [0.32, 0.72, 0, 1] }}
+                    className="neu-flat bg-surface-shell rounded-t-[2rem] sm:rounded-[2rem] w-full max-w-md max-h-[92dvh] overflow-y-auto shadow-2xl border-t sm:border border-white/80 dark:border-white/10"
+                  >
+                    {/* GPU-composited scaleX Countdown Progress Bar */}
+                    <div className="h-1.5 w-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        data-testid="match-offer-progress"
+                        className={`h-full w-full origin-left transition-transform duration-200 ease-fluid ${
+                          remainingSeconds <= 15 ? 'bg-danger' : 'bg-emerald-500'
+                        }`}
+                        style={{ transform: `scaleX(${progressRatio})` }}
+                      />
+                    </div>
 
-              <div
-                data-testid="match-offer-countdown"
-                className={`neu-flat-sm rounded-2xl px-3 py-2 text-center shrink-0 border ${
-                  remainingSeconds <= 15
-                    ? 'border-danger/35 text-danger dark:text-red-400'
-                    : 'border-white/75 dark:border-white/10 text-slate-900 dark:text-white'
-                }`}
-              >
-                <div className="flex items-center justify-center gap-1 text-2xs font-extrabold uppercase tracking-wider text-tertiary">
-                  <Timer className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{t('provider.matching.timeLeftLabel')}</span>
-                </div>
-                <div className="font-display text-2xl font-black tabular-nums leading-none mt-1">
-                  {remainingSeconds}s
-                </div>
-              </div>
-            </div>
+                    <div className="p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
+                      {/* Header + Countdown Pill */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-2xs font-extrabold uppercase tracking-wider">
+                              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping inline-block" aria-hidden="true" />
+                              <span>{t('provider.matching.newOfferBadge')}</span>
+                            </div>
+                            {liveOffers.length > 1 && (
+                              <span
+                                data-testid="match-offer-queue-badge"
+                                className="inline-flex items-center px-2.5 py-1 rounded-full neu-flat-sm text-2xs font-extrabold uppercase tracking-wider text-link dark:text-primary-400 tabular-nums"
+                              >
+                                {t('provider.matching.offerQueueCount', {
+                                  current: activeIndex + 1,
+                                  total: liveOffers.length,
+                                })}
+                              </span>
+                            )}
+                          </div>
+                          <DialogTitle asChild>
+                            <h2 className="font-display text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-2 leading-tight">
+                              {translateService(activeOffer.service)}
+                            </h2>
+                          </DialogTitle>
+                          <DialogDescription className="sr-only">
+                            {t('provider.matching.offerSrDescription', {
+                              service: translateService(activeOffer.service),
+                              date: formattedDate,
+                              time: formattedTimeWindow,
+                              area: activeOffer.approximate_area || 'Muntinlupa City',
+                              seconds: remainingSeconds,
+                            })}
+                          </DialogDescription>
+                          <p className="text-xs font-bold text-link dark:text-primary-400 mt-0.5">
+                            {t('provider.matching.durationLabel', { mins: activeOffer.duration_minutes || 30 })}
+                          </p>
+                        </div>
 
-            {/* Privacy-Safe Visit Summary (no patient identity or exact address) */}
-            <div className="neu-inset rounded-2xl p-4 space-y-3 border border-white/60 dark:border-white/5">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-primary/10 dark:bg-primary-400/15 text-link dark:text-primary-400 flex items-center justify-center shrink-0">
-                  <Calendar className="w-5 h-5" aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <span className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block">
-                    {t('provider.matching.scheduleLabel')}
-                  </span>
-                  <span className="text-sm font-extrabold text-slate-900 dark:text-white block truncate">
-                    {formattedDate}
-                  </span>
-                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 tabular-nums">
-                    <Clock className="w-3.5 h-3.5 text-tertiary shrink-0" aria-hidden="true" />
-                    {formattedTimeWindow}
-                  </span>
-                </div>
-              </div>
+                        <div
+                          data-testid="match-offer-countdown"
+                          className={`neu-flat-sm rounded-2xl px-3 py-2 text-center shrink-0 border ${
+                            remainingSeconds <= 15
+                              ? 'border-danger/35 text-danger dark:text-red-400'
+                              : 'border-white/75 dark:border-white/10 text-slate-900 dark:text-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-center gap-1 text-2xs font-extrabold uppercase tracking-wider text-tertiary">
+                            <Timer className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{t('provider.matching.timeLeftLabel')}</span>
+                          </div>
+                          <div className="font-display text-2xl font-black tabular-nums leading-none mt-1">
+                            {remainingSeconds}s
+                          </div>
+                        </div>
+                      </div>
 
-              <div className="pt-3 border-t border-slate-200/70 dark:border-white/10 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-                  <MapPin className="w-5 h-5" aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <span className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block">
-                    {t('provider.matching.areaLabel')}
-                  </span>
-                  <span className="text-sm font-extrabold text-slate-900 dark:text-white block truncate">
-                    {activeOffer.approximate_area || 'Muntinlupa City'}
-                  </span>
-                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
-                    {t('provider.matching.distanceApprox', { km: formattedDistance })}
-                  </span>
-                </div>
-              </div>
-            </div>
+                      {/* Privacy-Safe Visit Summary (no patient identity or exact address) */}
+                      <div className="neu-inset rounded-2xl p-4 space-y-3 border border-white/60 dark:border-white/5">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-primary/10 dark:bg-primary-400/15 text-link dark:text-primary-400 flex items-center justify-center shrink-0">
+                            <Calendar className="w-5 h-5" aria-hidden="true" />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block">
+                              {t('provider.matching.scheduleLabel')}
+                            </span>
+                            <span className="text-sm font-extrabold text-slate-900 dark:text-white block truncate">
+                              {formattedDate}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 tabular-nums">
+                              <Clock className="w-3.5 h-3.5 text-tertiary shrink-0" aria-hidden="true" />
+                              {formattedTimeWindow}
+                            </span>
+                          </div>
+                        </div>
 
-            {/* Privacy Assurance */}
-            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 px-1">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-              <span>{t('provider.matching.addressAfterAcceptNote')}</span>
-            </div>
+                        <div className="pt-3 border-t border-slate-200/70 dark:border-white/10 flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                            <MapPin className="w-5 h-5" aria-hidden="true" />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block">
+                              {t('provider.matching.areaLabel')}
+                            </span>
+                            <span className="text-sm font-extrabold text-slate-900 dark:text-white block truncate">
+                              {activeOffer.approximate_area || 'Muntinlupa City'}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                              {t('provider.matching.distanceApprox', { km: formattedDistance })}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
 
-            {/* Action Buttons */}
-            <div className="grid grid-cols-2 gap-3 pt-1 pb-[env(safe-area-inset-bottom)]">
-              <button
-                type="button"
-                disabled={Boolean(submittingAction)}
-                onClick={handleDecline}
-                data-testid="match-offer-decline"
-                className="neu-btn min-h-[3.125rem] py-3 px-4 rounded-2xl text-sm font-extrabold text-danger dark:text-red-400 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-50"
-              >
-                {submittingAction === 'decline' ? (
-                  <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <X className="w-4 h-4" weight="bold" aria-hidden="true" />
-                )}
-                <span>{t('provider.matching.declineBtn')}</span>
-              </button>
+                      {/* Privacy Assurance */}
+                      <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 px-1">
+                        <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                        <span>{t('provider.matching.addressAfterAcceptNote')}</span>
+                      </div>
 
-              <button
-                type="button"
-                disabled={Boolean(submittingAction) || remainingSeconds <= 0}
-                onClick={handleAccept}
-                data-testid="match-offer-accept"
-                className="neu-btn-primary min-h-[3.125rem] py-3 px-4 rounded-2xl text-sm font-extrabold shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {submittingAction === 'accept' ? (
-                  <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Check className="w-4 h-4" weight="bold" aria-hidden="true" />
-                )}
-                <span>{t('provider.matching.acceptBtn')}</span>
-              </button>
-            </div>
-          </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+                      {/* Action Buttons */}
+                      <div className="grid grid-cols-2 gap-3 pt-1">
+                        <button
+                          type="button"
+                          disabled={Boolean(submittingAction)}
+                          onClick={handleDecline}
+                          data-testid="match-offer-decline"
+                          className="neu-btn min-h-[3.125rem] py-3 px-4 rounded-2xl text-sm font-extrabold text-danger dark:text-red-400 flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-50"
+                        >
+                          {submittingAction === 'decline' ? (
+                            <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <X className="w-4 h-4" weight="bold" aria-hidden="true" />
+                          )}
+                          <span>{t('provider.matching.declineBtn')}</span>
+                        </button>
+
+                        <button
+                          ref={acceptBtnRef}
+                          type="button"
+                          disabled={Boolean(submittingAction) || remainingSeconds <= 0}
+                          onClick={handleAccept}
+                          data-testid="match-offer-accept"
+                          className="neu-btn-primary min-h-[3.125rem] py-3 px-4 rounded-2xl text-sm font-extrabold shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {submittingAction === 'accept' ? (
+                            <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Check className="w-4 h-4" weight="bold" aria-hidden="true" />
+                          )}
+                          <span>{t('provider.matching.acceptBtn')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </motion.div>
+                </motion.div>
+              </DialogPrimitive.Content>
+            </DialogPortal>
+          </Dialog>
+        )}
+      </AnimatePresence>
+    </>
   );
-
-  return createPortal(content, document.body);
 }

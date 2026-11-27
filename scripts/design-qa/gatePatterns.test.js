@@ -47,8 +47,14 @@ describe('gate 9 banned-class patterns', () => {
     expect(hitsFor(hits, 'h-screen')).toBe(1);
   });
 
-  it('does not flag ordinary ramp values such as z-50 or z-[60]', () => {
-    const hits = scan('export const X = () => <div className="z-50 z-[60] z-[70]" />;');
-    expect(hitsFor(hits, 'z-index-escalation')).toBe(0);
+  it('flags off-ramp arbitrary z-[N] values such as z-[60], z-[70], z-[75], while allowing named ramp utilities and standard Tailwind z-* classes', () => {
+    for (const offRamp of ['z-[60]', 'z-[70]', 'z-[75]', 'z-[300]']) {
+      const found = scan(`export const X = () => <div className="${offRamp}" />;`);
+      expect(hitsFor(found, 'z-index-escalation'), `${offRamp} should be caught`).toBe(1);
+    }
+    const clean = scan(
+      'export const Y = () => <div className="z-10 z-50 z-chrome z-popover z-dock z-shell z-overlay z-toast" />;'
+    );
+    expect(hitsFor(clean, 'z-index-escalation')).toBe(0);
   });
 });
