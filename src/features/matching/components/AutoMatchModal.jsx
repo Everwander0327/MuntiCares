@@ -6,6 +6,7 @@ import {
   WarningCircle,
   SpinnerGap,
   Broadcast,
+  ShieldCheck,
 } from '@phosphor-icons/react';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
@@ -32,6 +33,16 @@ import {
 const WORKING_HOURS_START = WORKING_HOURS.START;
 const WORKING_HOURS_END = WORKING_HOURS.END;
 const WAITING_POLL_MS = 5_000;
+
+function formatElapsedSeconds(createdAt, nowMs) {
+  const startedMs = createdAt ? Date.parse(createdAt) : NaN;
+  const totalSeconds = Number.isNaN(startedMs)
+    ? 0
+    : Math.max(0, Math.floor((nowMs - startedMs) / 1000));
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
 
 function generateSlotCandidates(dateKey, durationMinutes) {
   if (!dateKey || isSundayDate(dateKey)) return [];
@@ -89,9 +100,11 @@ export default function AutoMatchModal({
 
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [activeMatch, setActiveMatch] = useState(null);
   const [matchedProviderName, setMatchedProviderName] = useState('');
-  const redirectedMatchIdRef = useRef(null);
+  const [elapsedNowMs, setElapsedNowMs] = useState(() => Date.now());
+  const notifiedMatchIdRef = useRef(null);
   const tRef = useRef(t);
   tRef.current = t;
 
@@ -208,18 +221,27 @@ export default function AutoMatchModal({
             // Non-blocking
           }
         }
-        if (redirectedMatchIdRef.current !== row.id) {
-          redirectedMatchIdRef.current = row.id;
+        if (notifiedMatchIdRef.current !== row.id) {
+          notifiedMatchIdRef.current = row.id;
           toast.success(tRef.current('patient.autoMatch.matchedToast'));
-          window.setTimeout(() => {
-            onClose();
-            navigate('/patient/requests');
-          }, 1400);
         }
       }
     },
-    [navigate, onClose, onActiveSearchChange]
+    [onActiveSearchChange]
   );
+
+  // Tick elapsed timer every second while searching
+  useEffect(() => {
+    if (activeMatch?.status !== 'searching') return undefined;
+    setElapsedNowMs(Date.now());
+    const id = window.setInterval(() => setElapsedNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeMatch?.status, activeMatch?.id]);
+
+  // Reset inline cancel confirmation whenever match state or modal visibility changes
+  useEffect(() => {
+    setConfirmingCancel(false);
+  }, [activeMatch?.id, activeMatch?.status, isOpen]);
 
   // Realtime subscription + recovery poll while watching a match_request
   useEffect(() => {
@@ -281,10 +303,9 @@ export default function AutoMatchModal({
       visitDestination?.confirmed !== false
   );
 
-  const isSearching = activeMatch?.status === 'searching';
   const { drawerMotionProps, dragHandleProps } = useBottomDrawerDrag({
     onClose,
-    disabled: submitting || cancelling || isSearching,
+    disabled: submitting || cancelling,
   });
 
   const handleSubmit = async (e) => {
@@ -336,6 +357,8 @@ export default function AutoMatchModal({
         status: res.status || 'searching',
         radius_multiplier: res.radius_multiplier ?? 1,
         radius_expanded_count: res.radius_multiplier > 1 ? 1 : 0,
+        dispatch_round: res.dispatch_round ?? 1,
+        created_at: res.created_at || new Date().toISOString(),
       };
       setActiveMatch(createdMatch);
       onActiveSearchChange?.(createdMatch.status === 'searching');
@@ -400,7 +423,7 @@ export default function AutoMatchModal({
           asChild
           aria-modal="true"
           onInteractOutside={(event) => {
-            if (submitting || cancelling || isSearching) event.preventDefault();
+            if (submitting || cancelling) event.preventDefault();
           }}
         >
           <motion.div
@@ -409,7 +432,7 @@ export default function AutoMatchModal({
             animate={{ opacity: 1 }}
             transition={{ duration: prefersReducedMotion ? 0 : 0.16 }}
             onClick={() => {
-              if (!submitting && !cancelling && !isSearching) onClose();
+              if (!submitting && !cancelling) onClose();
             }}
           >
             <motion.div
@@ -821,76 +844,118 @@ export default function AutoMatchModal({
                     className="flex-1 min-h-0 flex flex-col"
                   >
                     <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-6 text-center space-y-5">
-                      {activeMatch.status === 'searching' && (
-                        <>
-                          <div className="relative w-24 h-24 mx-auto flex items-center justify-center">
-                            {!prefersReducedMotion && (
-                              <span className="absolute inset-0 rounded-full bg-primary/20 animate-ping" />
-                            )}
-                            <div className="relative w-20 h-20 rounded-full neu-flat flex items-center justify-center text-link dark:text-primary-400">
-                              <Broadcast className="w-9 h-9" weight="duotone" aria-hidden="true" />
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        aria-atomic="true"
+                        data-testid="auto-match-status"
+                        className="space-y-4"
+                      >
+                        {activeMatch.status === 'searching' && (
+                          <>
+                            <div className="relative w-24 h-24 mx-auto flex items-center justify-center">
+                              {!prefersReducedMotion && (
+                                <span className="absolute inset-0 rounded-full bg-primary/20 animate-ping" />
+                              )}
+                              <div className="relative w-20 h-20 rounded-full neu-flat flex items-center justify-center text-link dark:text-primary-400">
+                                <Broadcast className="w-9 h-9" weight="duotone" aria-hidden="true" />
+                              </div>
                             </div>
-                          </div>
-                          <div className="space-y-1.5">
-                            <h3 className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
-                              {activeMatch.radius_expanded_count > 0
-                                ? t('patient.autoMatch.wideningHeading')
-                                : t('patient.autoMatch.searchingHeading')}
-                            </h3>
-                            <p className="text-xs sm:text-sm text-tertiary max-w-sm mx-auto leading-relaxed">
-                              {activeMatch.radius_expanded_count > 0
-                                ? t('patient.autoMatch.wideningBody')
-                                : t('patient.autoMatch.searchingBody')}
-                            </p>
-                          </div>
-                        </>
-                      )}
+                            <div className="space-y-2">
+                              <span
+                                data-testid="auto-match-elapsed"
+                                className="inline-flex items-center px-3 py-1 rounded-full neu-flat-sm text-xs font-extrabold text-link dark:text-primary-400 tabular-nums"
+                              >
+                                {t('patient.autoMatch.elapsedLabel', {
+                                  time: formatElapsedSeconds(activeMatch.created_at, elapsedNowMs),
+                                })}
+                              </span>
+                              <p className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white leading-snug">
+                                {activeMatch.radius_expanded_count > 0
+                                  ? t('patient.autoMatch.wideningHeading')
+                                  : t('patient.autoMatch.searchingHeading')}
+                              </p>
+                              <p className="text-sm text-tertiary max-w-sm mx-auto leading-relaxed">
+                                {activeMatch.radius_expanded_count > 0
+                                  ? (activeMatch.dispatch_round || 1) > 1
+                                    ? t('patient.autoMatch.wideningRoundBody', {
+                                        round: activeMatch.dispatch_round,
+                                        area: activeMatch.approximate_area || 'Muntinlupa City',
+                                      })
+                                    : t('patient.autoMatch.wideningBody', {
+                                        area: activeMatch.approximate_area || 'Muntinlupa City',
+                                      })
+                                  : (activeMatch.dispatch_round || 1) > 1
+                                    ? t('patient.autoMatch.searchingRoundBody', {
+                                        round: activeMatch.dispatch_round,
+                                        area: activeMatch.approximate_area || 'Muntinlupa City',
+                                      })
+                                    : t('patient.autoMatch.searchingBody', {
+                                        area: activeMatch.approximate_area || 'Muntinlupa City',
+                                      })}
+                              </p>
+                            </div>
+                          </>
+                        )}
 
-                      {activeMatch.status === 'matched' && (
-                        <>
-                          <div className="w-20 h-20 mx-auto rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                            <CheckCircle className="w-11 h-11" weight="duotone" aria-hidden="true" />
-                          </div>
-                          <div className="space-y-1.5">
-                            <h3 className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
-                              {t('patient.autoMatch.matchedHeading')}
-                            </h3>
-                            <p className="text-xs sm:text-sm text-tertiary max-w-sm mx-auto">
-                              {matchedProviderName
-                                ? t('patient.autoMatch.matchedWithProviderBody', { name: matchedProviderName })
-                                : t('patient.autoMatch.matchedBody')}
-                            </p>
-                          </div>
-                        </>
-                      )}
+                        {activeMatch.status === 'matched' && (
+                          <>
+                            <div className="w-20 h-20 mx-auto rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                              <CheckCircle className="w-11 h-11" weight="duotone" aria-hidden="true" />
+                            </div>
+                            <div className="space-y-1.5">
+                              <p className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                                {t('patient.autoMatch.matchedHeading')}
+                              </p>
+                              <p className="text-sm text-tertiary max-w-sm mx-auto">
+                                {matchedProviderName
+                                  ? t('patient.autoMatch.matchedWithProviderBody', { name: matchedProviderName })
+                                  : t('patient.autoMatch.matchedBody')}
+                              </p>
+                            </div>
+                          </>
+                        )}
 
-                      {activeMatch.status === 'expired' && (
-                        <>
-                          <div className="w-20 h-20 mx-auto rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                            <WarningCircle className="w-11 h-11" weight="duotone" aria-hidden="true" />
-                          </div>
-                          <div className="space-y-1.5">
-                            <h3 className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
-                              {t('patient.autoMatch.expiredHeading')}
-                            </h3>
-                            <p className="text-xs sm:text-sm text-tertiary max-w-sm mx-auto">
-                              {t('patient.autoMatch.expiredBody')}
-                            </p>
-                          </div>
-                        </>
-                      )}
+                        {activeMatch.status === 'expired' && (
+                          <>
+                            <div className="w-20 h-20 mx-auto rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                              <WarningCircle className="w-11 h-11" weight="duotone" aria-hidden="true" />
+                            </div>
+                            <div className="space-y-1.5">
+                              <p className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                                {t('patient.autoMatch.expiredHeading')}
+                              </p>
+                              <p className="text-sm text-tertiary max-w-sm mx-auto">
+                                {t('patient.autoMatch.expiredBody')}
+                              </p>
+                            </div>
+                          </>
+                        )}
 
-                      {activeMatch.status === 'cancelled' && (
-                        <>
+                        {activeMatch.status === 'cancelled' && (
                           <div className="space-y-1.5 pt-2">
-                            <h3 className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                            <p className="font-display text-lg sm:text-xl font-black text-slate-900 dark:text-white">
                               {t('patient.autoMatch.cancelledHeading')}
-                            </h3>
-                            <p className="text-xs sm:text-sm text-tertiary max-w-sm mx-auto">
+                            </p>
+                            <p className="text-sm text-tertiary max-w-sm mx-auto">
                               {t('patient.autoMatch.cancelledBody')}
                             </p>
                           </div>
-                        </>
+                        )}
+                      </div>
+
+                      {activeMatch.status === 'searching' && (
+                        <div
+                          data-testid="auto-match-privacy-line"
+                          className="flex items-start gap-2 text-left text-sm text-slate-600 dark:text-slate-300 px-1"
+                        >
+                          <ShieldCheck className="w-4 h-4 text-success dark:text-success-dark shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>
+                            {t('patient.autoMatch.waitingPrivacyLine', {
+                              area: activeMatch.approximate_area || 'Muntinlupa City',
+                            })}
+                          </span>
+                        </div>
                       )}
 
                       {/* Compact Request Summary */}
@@ -930,27 +995,67 @@ export default function AutoMatchModal({
 
                     {/* Waiting Footer */}
                     <div className="shrink-0 px-4 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-200/75 dark:border-white/10 bg-surface-shell/95 backdrop-blur-md">
-                      {activeMatch.status === 'searching' && (
-                        <button
-                          type="button"
-                          disabled={cancelling}
-                          onClick={handleCancelSearch}
-                          data-testid="auto-match-cancel"
-                          className="w-full neu-btn min-h-[2.875rem] rounded-2xl text-xs sm:text-sm font-extrabold text-danger dark:text-red-400 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                        >
-                          {cancelling && <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />}
-                          <span>{t('patient.autoMatch.cancelSearchBtn')}</span>
-                        </button>
+                      {activeMatch.status === 'searching' && !confirmingCancel && (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            disabled={cancelling}
+                            onClick={onClose}
+                            data-testid="auto-match-keep-background"
+                            className="w-full neu-btn min-h-[2.875rem] px-4 rounded-2xl text-sm font-extrabold text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer disabled:opacity-50"
+                          >
+                            {t('patient.autoMatch.keepSearchingBgBtn')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cancelling}
+                            onClick={() => setConfirmingCancel(true)}
+                            data-testid="auto-match-cancel"
+                            className="w-full neu-btn min-h-[2.875rem] px-4 rounded-2xl text-sm font-extrabold text-danger dark:text-danger-dark flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                          >
+                            <span>{t('patient.autoMatch.cancelSearchBtn')}</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {activeMatch.status === 'searching' && confirmingCancel && (
+                        <div className="space-y-2.5" data-testid="auto-match-cancel-confirm-panel">
+                          <p className="text-sm font-bold text-center text-slate-700 dark:text-slate-200">
+                            {t('patient.autoMatch.confirmCancelPrompt')}
+                          </p>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <button
+                              type="button"
+                              disabled={cancelling}
+                              onClick={() => setConfirmingCancel(false)}
+                              data-testid="auto-match-cancel-abort"
+                              className="neu-btn min-h-[2.875rem] px-3 rounded-2xl text-xs sm:text-sm font-extrabold text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
+                            >
+                              {t('patient.autoMatch.keepSearchingBtn')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={cancelling}
+                              onClick={handleCancelSearch}
+                              data-testid="auto-match-cancel-confirm"
+                              className="neu-btn min-h-[2.875rem] px-3 rounded-2xl text-xs sm:text-sm font-extrabold text-danger dark:text-danger-dark border border-danger/30 dark:border-danger-dark/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                            >
+                              {cancelling && <SpinnerGap className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                              <span>{t('patient.autoMatch.confirmCancelBtn')}</span>
+                            </button>
+                          </div>
+                        </div>
                       )}
 
                       {activeMatch.status === 'matched' && (
                         <button
                           type="button"
+                          data-testid="auto-match-view-requests"
                           onClick={() => {
                             onClose();
                             navigate('/patient/requests');
                           }}
-                          className="w-full neu-btn-primary min-h-[2.875rem] rounded-2xl text-xs sm:text-sm font-extrabold cursor-pointer"
+                          className="w-full neu-btn-primary min-h-[2.875rem] rounded-2xl text-sm font-extrabold cursor-pointer"
                         >
                           {t('patient.autoMatch.viewMyRequestsBtn')}
                         </button>

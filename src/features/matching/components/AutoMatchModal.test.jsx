@@ -108,13 +108,15 @@ describe('AutoMatchModal', () => {
     cleanup();
   });
 
-  it('loads matchable services, submits create_match_request, shows live searching/widening/matched states, and redirects', async () => {
+  it('loads matchable services, submits create_match_request, shows live aria-live status/privacy/elapsed time, and requires manual click on match', async () => {
     matchingState.createMatchRequest.mockResolvedValue({
       id: 'mr-1',
       status: 'searching',
       dispatched: 1,
       radius_multiplier: 1,
+      dispatch_round: 1,
       approximate_area: 'Ayala Alabang',
+      created_at: new Date(Date.now() - 12_000).toISOString(),
     });
 
     const onClose = vi.fn();
@@ -155,7 +157,18 @@ describe('AutoMatchModal', () => {
       expect(matchingState.createMatchRequest).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('auto-match-waiting')).toBeInTheDocument();
     });
+
+    // Polite live status with elapsed time and barangay privacy line
+    const statusRegion = screen.getByTestId('auto-match-status');
+    expect(statusRegion).toHaveAttribute('aria-live', 'polite');
+    expect(screen.getByTestId('auto-match-elapsed').textContent).toMatch(/0:1[2-9]/);
     expect(screen.getByText('patient.autoMatch.searchingHeading')).toBeInTheDocument();
+    expect(screen.getByTestId('auto-match-privacy-line')).toHaveTextContent('"area":"Ayala Alabang"');
+
+    // Keep searching in background closes modal without cancelling
+    fireEvent.click(screen.getByTestId('auto-match-keep-background'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(matchingState.cancelMatchRequest).not.toHaveBeenCalled();
 
     // Realtime reports radius expansion
     await act(async () => {
@@ -170,12 +183,14 @@ describe('AutoMatchModal', () => {
           status: 'searching',
           radius_multiplier: 1.5,
           radius_expanded_count: 1,
+          dispatch_round: 2,
+          created_at: new Date(Date.now() - 25_000).toISOString(),
         },
       });
     });
     expect(screen.getByText('patient.autoMatch.wideningHeading')).toBeInTheDocument();
 
-    // Realtime reports matched -> displays matched provider and redirects to /patient/requests
+    // Realtime reports matched -> displays matched caregiver name and does NOT auto-redirect
     await act(async () => {
       matchingState.getRealtimeHandler()({
         new: {
@@ -193,11 +208,16 @@ describe('AutoMatchModal', () => {
     });
     expect(await screen.findByText('patient.autoMatch.matchedHeading')).toBeInTheDocument();
     await waitFor(() => {
-      expect(navigateMock).toHaveBeenCalledWith('/patient/requests');
-    }, { timeout: 2500 });
+      expect(screen.getByText(/Nurse Maria/)).toBeInTheDocument();
+    });
+    expect(navigateMock).not.toHaveBeenCalled();
+
+    // Clicking View my requests navigates explicitly
+    fireEvent.click(screen.getByTestId('auto-match-view-requests'));
+    expect(navigateMock).toHaveBeenCalledWith('/patient/requests');
   });
 
-  it('cancels an active search mid-flight via cancel_match_request and rejects Sunday date input', async () => {
+  it('uses 2-step inline cancel confirmation mid-flight and rejects Sunday date input', async () => {
     matchingState.getActiveMatchRequest.mockResolvedValue({
       id: 'mr-2',
       service: 'Nursing Care',
@@ -207,6 +227,8 @@ describe('AutoMatchModal', () => {
       approximate_area: 'Alabang',
       status: 'searching',
       radius_expanded_count: 0,
+      dispatch_round: 1,
+      created_at: new Date().toISOString(),
     });
     matchingState.cancelMatchRequest.mockResolvedValue({ ok: true, id: 'mr-2', status: 'cancelled' });
 
@@ -223,8 +245,14 @@ describe('AutoMatchModal', () => {
       </MemoryRouter>
     );
 
+    // Step 1: clicking Cancel search reveals inline confirmation without calling RPC yet
     const cancelBtn = await screen.findByTestId('auto-match-cancel');
     fireEvent.click(cancelBtn);
+    expect(matchingState.cancelMatchRequest).not.toHaveBeenCalled();
+    expect(screen.getByTestId('auto-match-cancel-confirm-panel')).toBeInTheDocument();
+
+    // Step 2: confirming cancels the search
+    fireEvent.click(screen.getByTestId('auto-match-cancel-confirm'));
 
     await waitFor(() => {
       expect(matchingState.cancelMatchRequest).toHaveBeenCalledWith('mr-2');
