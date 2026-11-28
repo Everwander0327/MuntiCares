@@ -85,6 +85,7 @@ export default function AutoMatchModal({
 
   const [services, setServices] = useState([]);
   const [loadingServices, setLoadingServices] = useState(false);
+  const [servicesError, setServicesError] = useState(false);
 
   const [selectedService, setSelectedService] = useState('');
   const [openServiceMenu, setOpenServiceMenu] = useState(false);
@@ -96,6 +97,9 @@ export default function AutoMatchModal({
   const [showCustomDatePicker, setShowCustomDatePicker] = useState(false);
   const [notes, setNotes] = useState('');
   const [consent, setConsent] = useState(false);
+  const [dateError, setDateError] = useState('');
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false);
+  const [consentTouched, setConsentTouched] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -147,9 +151,16 @@ export default function AutoMatchModal({
     }
   }, [morningSlots.length, afternoonSlots.length, slotPeriod]);
 
+  // Pre-select the earliest open slot while keeping the full grid visible
   useEffect(() => {
-    if (selectedTime && !availableSlots.some((s) => s.time === selectedTime)) {
-      setSelectedTime('');
+    if (availableSlots.length === 0) {
+      if (selectedTime) setSelectedTime('');
+      return;
+    }
+    if (!selectedTime || !availableSlots.some((s) => s.time === selectedTime)) {
+      const earliest = availableSlots[0];
+      setSelectedTime(earliest.time);
+      setSlotPeriod(earliest.isMorning ? 'am' : 'pm');
     }
   }, [availableSlots, selectedTime]);
 
@@ -177,29 +188,41 @@ export default function AutoMatchModal({
     };
   }, [user?.id, onActiveSearchChange]);
 
+  const servicesMountedRef = useRef(true);
+  useEffect(() => {
+    servicesMountedRef.current = true;
+    return () => {
+      servicesMountedRef.current = false;
+    };
+  }, []);
+
+  const loadServices = useCallback(async () => {
+    if (!user?.id) return;
+    setLoadingServices(true);
+    setServicesError(false);
+    try {
+      const list = await getMatchableServices();
+      if (!servicesMountedRef.current) return;
+      setServices(list);
+      setSelectedService((prev) =>
+        prev && list.some((s) => s.service === prev) ? prev : list[0]?.service || ''
+      );
+    } catch {
+      if (servicesMountedRef.current) {
+        setServicesError(true);
+      }
+    } finally {
+      if (servicesMountedRef.current) {
+        setLoadingServices(false);
+      }
+    }
+  }, [user?.id]);
+
   // Load exact matchable services from approved, verified, non-banned providers when modal opens
   useEffect(() => {
-    if (!isOpen || !user?.id) return undefined;
-    let mounted = true;
-    setLoadingServices(true);
-    getMatchableServices()
-      .then((list) => {
-        if (!mounted) return;
-        setServices(list);
-        setSelectedService((prev) =>
-          prev && list.some((s) => s.service === prev) ? prev : list[0]?.service || ''
-        );
-      })
-      .catch(() => {
-        if (mounted) toast.error(tRef.current('patient.autoMatch.loadServicesError'));
-      })
-      .finally(() => {
-        if (mounted) setLoadingServices(false);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [isOpen, user?.id]);
+    if (!isOpen || !user?.id) return;
+    void loadServices();
+  }, [isOpen, user?.id, loadServices]);
 
   const handleMatchRowUpdate = useCallback(
     async (row) => {
@@ -302,6 +325,29 @@ export default function AutoMatchModal({
       visitDestination?.confirmed !== false
   );
 
+  const serviceError =
+    attemptedSubmit && !selectedService ? t('patient.providers.selectServiceError') : '';
+  const timeError =
+    attemptedSubmit && !selectedTime ? t('patient.providers.selectTimeError') : '';
+  const locationError = !destinationConfirmed ? t('patient.providers.pinBeforeBookingError') : '';
+  const consentError =
+    (attemptedSubmit || consentTouched) && !consent
+      ? t('patient.providers.consentRequiredError')
+      : '';
+
+  const isFormReady = Boolean(
+    !loadingServices &&
+      !servicesError &&
+      services.length > 0 &&
+      selectedService &&
+      selectedDate &&
+      !isSundayDate(selectedDate) &&
+      !dateError &&
+      selectedTime &&
+      destinationConfirmed &&
+      consent
+  );
+
   const { drawerMotionProps, dragHandleProps } = useBottomDrawerDrag({
     onClose,
     disabled: submitting || cancelling,
@@ -310,28 +356,19 @@ export default function AutoMatchModal({
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (submitting) return;
+    setAttemptedSubmit(true);
 
-    if (!selectedService) {
-      toast.error(t('patient.providers.selectServiceError'));
-      return;
-    }
+    if (!selectedService) return;
     if (!selectedDate || isSundayDate(selectedDate)) {
-      toast.error(t('patient.providers.sundayDateError'));
+      setDateError(t('patient.providers.sundayDateError'));
       return;
     }
-    if (!selectedTime) {
-      toast.error(t('patient.providers.selectTimeError'));
-      return;
-    }
+    if (!selectedTime) return;
     if (!destinationConfirmed) {
-      toast.error(t('patient.providers.pinBeforeBookingError'));
       onOpenDestinationModal?.();
       return;
     }
-    if (!consent) {
-      toast.error(t('patient.providers.consentRequiredError'));
-      return;
-    }
+    if (!consent) return;
 
     setSubmitting(true);
     setMatchedProviderName('');
@@ -502,8 +539,32 @@ export default function AutoMatchModal({
                         </div>
                         {loadingServices ? (
                           <div className="h-12 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
+                        ) : servicesError ? (
+                          <div
+                            role="alert"
+                            data-testid="auto-match-services-error"
+                            className="rounded-2xl p-3.5 border border-danger/35 dark:border-danger-dark/35 bg-danger-soft/70 dark:bg-danger-darkSoft/60 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-start gap-2 min-w-0">
+                              <WarningCircle className="w-4 h-4 text-danger dark:text-danger-dark shrink-0 mt-0.5" weight="fill" aria-hidden="true" />
+                              <p className="text-sm text-danger dark:text-danger-dark leading-snug">
+                                {t('patient.autoMatch.loadServicesError')}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void loadServices()}
+                              data-testid="auto-match-services-retry"
+                              className="neu-btn min-h-[2.75rem] px-3 py-2 rounded-xl text-xs font-extrabold text-link dark:text-primary-400 shrink-0 cursor-pointer"
+                            >
+                              {t('patient.autoMatch.retryServicesBtn')}
+                            </button>
+                          </div>
                         ) : services.length === 0 ? (
-                          <div className="neu-inset rounded-2xl p-3 text-sm text-tertiary">
+                          <div
+                            data-testid="auto-match-services-empty"
+                            className="neu-inset rounded-2xl p-3 text-sm text-tertiary"
+                          >
                             {t('patient.autoMatch.noServicesAvailable')}
                           </div>
                         ) : (
@@ -512,6 +573,8 @@ export default function AutoMatchModal({
                               type="button"
                               aria-labelledby="auto-match-service-label"
                               aria-expanded={openServiceMenu}
+                              aria-invalid={Boolean(serviceError)}
+                              aria-describedby={serviceError ? 'auto-match-service-error' : undefined}
                               data-testid="auto-match-service-trigger"
                               onClick={() => setOpenServiceMenu((prev) => !prev)}
                               className="w-full min-h-[2.75rem] neu-flat-sm rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-left transition-colors cursor-pointer select-none border border-white/75 dark:border-white/10 hover:border-primary/40 dark:hover:border-primary-400/40 active:scale-[0.99]"
@@ -525,6 +588,11 @@ export default function AutoMatchModal({
                                 {openServiceMenu ? t('patient.common.close') : t('patient.providers.changeBtn')}
                               </span>
                             </button>
+                            {serviceError && (
+                              <p id="auto-match-service-error" role="alert" className="text-xs font-semibold text-danger dark:text-danger-dark">
+                                {serviceError}
+                              </p>
+                            )}
 
                             <AnimatePresence initial={false}>
                               {openServiceMenu && (
@@ -624,6 +692,7 @@ export default function AutoMatchModal({
                                 role="option"
                                 aria-selected={active}
                                 onClick={() => {
+                                  setDateError('');
                                   setSelectedDate(opt.key);
                                   setSelectedTime('');
                                 }}
@@ -661,26 +730,41 @@ export default function AutoMatchModal({
                         </div>
 
                         {showCustomDatePicker && (
-                          <div className="neu-flat-sm rounded-xl px-3 py-2 flex items-center justify-between gap-2 border border-white/70 dark:border-white/5">
-                            <label htmlFor="auto-match-custom-date" className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                              {t('patient.providers.jumpToDateLabel')}
-                            </label>
-                            <input
-                              id="auto-match-custom-date"
-                              type="date"
-                              min={getNextBookableDateKey(new Date(), WORKING_HOURS_END)}
-                              value={selectedDate}
-                              onChange={(e) => {
-                                if (!e.target.value) return;
-                                if (isSundayDate(e.target.value)) {
-                                  toast.error(t('patient.providers.sundayDateError'));
-                                  return;
-                                }
-                                setSelectedDate(e.target.value);
-                                setSelectedTime('');
-                              }}
-                              className="min-h-[2.75rem] bg-transparent text-xs font-extrabold text-slate-900 dark:text-white cursor-pointer"
-                            />
+                          <div className="space-y-1.5">
+                            <div className="neu-flat-sm rounded-xl px-3 py-2 flex items-center justify-between gap-2 border border-white/70 dark:border-white/5">
+                              <label htmlFor="auto-match-custom-date" className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                                {t('patient.providers.jumpToDateLabel')}
+                              </label>
+                              <input
+                                id="auto-match-custom-date"
+                                type="date"
+                                min={getNextBookableDateKey(new Date(), WORKING_HOURS_END)}
+                                value={selectedDate}
+                                aria-invalid={Boolean(dateError)}
+                                aria-describedby={dateError ? 'auto-match-date-error' : undefined}
+                                onChange={(e) => {
+                                  if (!e.target.value) return;
+                                  if (isSundayDate(e.target.value)) {
+                                    setDateError(t('patient.providers.sundayDateError'));
+                                    return;
+                                  }
+                                  setDateError('');
+                                  setSelectedDate(e.target.value);
+                                  setSelectedTime('');
+                                }}
+                                className="min-h-[2.75rem] bg-transparent text-xs font-extrabold text-slate-900 dark:text-white cursor-pointer"
+                              />
+                            </div>
+                            {dateError && (
+                              <p
+                                id="auto-match-date-error"
+                                role="alert"
+                                data-testid="auto-match-date-error"
+                                className="text-xs font-semibold text-danger dark:text-danger-dark px-1"
+                              >
+                                {dateError}
+                              </p>
+                            )}
                           </div>
                         )}
 
@@ -688,6 +772,7 @@ export default function AutoMatchModal({
                         <div className="grid grid-cols-2 gap-1.5 neu-flat-sm p-1 rounded-xl">
                           <button
                             type="button"
+                            aria-pressed={slotPeriod === 'am'}
                             onClick={() => setSlotPeriod('am')}
                             className={`min-h-[2.75rem] py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
                               slotPeriod === 'am'
@@ -699,6 +784,7 @@ export default function AutoMatchModal({
                           </button>
                           <button
                             type="button"
+                            aria-pressed={slotPeriod === 'pm'}
                             onClick={() => setSlotPeriod('pm')}
                             className={`min-h-[2.75rem] py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
                               slotPeriod === 'pm'
@@ -715,15 +801,16 @@ export default function AutoMatchModal({
                             {t('patient.providers.noSlotsDate')}
                           </p>
                         ) : (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          <div className="grid grid-cols-2 gap-2" data-testid="auto-match-slot-grid">
                             {periodSlots.map((slot) => {
                               const active = selectedTime === slot.time;
                               return (
                                 <button
                                   key={slot.time}
                                   type="button"
+                                  aria-pressed={active}
                                   onClick={() => setSelectedTime(slot.time)}
-                                  className={`min-h-[2.75rem] py-2 px-2 rounded-xl text-xs font-extrabold tabular-nums transition-colors cursor-pointer ${
+                                  className={`min-h-[2.75rem] py-2 px-2.5 rounded-xl text-xs font-extrabold tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
                                     active
                                       ? 'bg-primary text-on-primary dark:bg-primary-400 dark:text-neu-fg shadow-md'
                                       : 'neu-flat-sm text-slate-800 dark:text-slate-100 border border-white/75 dark:border-white/5'
@@ -735,46 +822,70 @@ export default function AutoMatchModal({
                             })}
                           </div>
                         )}
+                        {timeError && (
+                          <p id="auto-match-time-error" role="alert" className="text-xs font-semibold text-danger dark:text-danger-dark px-1">
+                            {timeError}
+                          </p>
+                        )}
                       </div>
 
                       {/* Confirmed GPS Pin Location */}
-                      <button
-                        type="button"
-                        onClick={onOpenDestinationModal}
-                        className="w-full min-h-[2.75rem] neu-flat-sm rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-left cursor-pointer border border-white/75 dark:border-white/10"
-                      >
-                        <div className="min-w-0 flex-1 pr-3">
-                          <span className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block">
-                            {t('patient.providers.visitLocationLabel')}
-                          </span>
-                          <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
-                            {visitDestination?.address ||
-                              patientHome?.address ||
-                              t('patient.providers.setVisitLocationPrompt')}
-                          </p>
-                          <p
-                            className={`text-xs font-semibold mt-0.5 inline-flex items-center gap-1.5 ${
-                              destinationConfirmed
-                                ? 'text-success dark:text-success-dark'
-                                : 'text-warning dark:text-warning-dark'
-                            }`}
-                          >
-                            {destinationConfirmed ? (
-                              <CheckCircle className="w-3.5 h-3.5 shrink-0" weight="fill" aria-hidden="true" />
-                            ) : (
-                              <WarningCircle className="w-3.5 h-3.5 shrink-0" weight="fill" aria-hidden="true" />
-                            )}
-                            <span>
-                              {destinationConfirmed
-                                ? t('patient.autoMatch.pinConfirmedLabel')
-                                : t('patient.providers.tapToSetAddress')}
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={onOpenDestinationModal}
+                          aria-invalid={Boolean(locationError)}
+                          aria-describedby={locationError ? 'auto-match-location-error' : undefined}
+                          data-testid="auto-match-location-btn"
+                          className={`w-full min-h-[2.75rem] neu-flat-sm rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-left cursor-pointer border ${
+                            locationError
+                              ? 'border-warning/50 dark:border-warning-dark/50'
+                              : 'border-white/75 dark:border-white/10'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1 pr-3">
+                            <span className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block">
+                              {t('patient.providers.visitLocationLabel')}
                             </span>
+                            <p className="text-sm font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
+                              {visitDestination?.address ||
+                                patientHome?.address ||
+                                t('patient.providers.setVisitLocationPrompt')}
+                            </p>
+                            <p
+                              className={`text-xs font-semibold mt-0.5 inline-flex items-center gap-1.5 ${
+                                destinationConfirmed
+                                  ? 'text-success dark:text-success-dark'
+                                  : 'text-warning dark:text-warning-dark'
+                              }`}
+                            >
+                              {destinationConfirmed ? (
+                                <CheckCircle className="w-3.5 h-3.5 shrink-0" weight="fill" aria-hidden="true" />
+                              ) : (
+                                <WarningCircle className="w-3.5 h-3.5 shrink-0" weight="fill" aria-hidden="true" />
+                              )}
+                              <span>
+                                {destinationConfirmed
+                                  ? t('patient.autoMatch.pinConfirmedLabel')
+                                  : t('patient.providers.tapToSetAddress')}
+                              </span>
+                            </p>
+                          </div>
+                          <span className="neu-btn px-2.5 py-1.5 rounded-xl text-xs font-extrabold text-link dark:text-primary-400 shrink-0">
+                            {t('patient.providers.changeBtn')}
+                          </span>
+                        </button>
+                        {locationError && (
+                          <p
+                            id="auto-match-location-error"
+                            role="alert"
+                            data-testid="auto-match-location-error"
+                            className="text-xs font-semibold text-warning dark:text-warning-dark px-1"
+                          >
+                            {locationError}
                           </p>
-                        </div>
-                        <span className="neu-btn px-2.5 py-1.5 rounded-xl text-xs font-extrabold text-link dark:text-primary-400 shrink-0">
-                          {t('patient.providers.changeBtn')}
-                        </span>
-                      </button>
+                        )}
+                      </div>
 
                       {/* Optional Notes */}
                       <div className="space-y-1">
@@ -795,25 +906,44 @@ export default function AutoMatchModal({
                       </div>
 
                       {/* Required Consent Checkbox */}
-                      <label
-                        htmlFor="auto-match-consent"
-                        className={`min-h-[2.75rem] rounded-2xl p-3 flex items-start gap-3 border cursor-pointer select-none transition-colors ${
-                          consent
-                            ? 'bg-success-soft/70 dark:bg-success-darkSoft/60 border-success/40 dark:border-success-dark/40'
-                            : 'neu-flat-sm border-white/75 dark:border-white/10'
-                        }`}
-                      >
-                        <input
-                          id="auto-match-consent"
-                          type="checkbox"
-                          checked={consent}
-                          onChange={(e) => setConsent(e.target.checked)}
-                          className="w-4 h-4 rounded accent-primary mt-1 cursor-pointer shrink-0"
-                        />
-                        <span className="text-sm text-slate-600 dark:text-slate-300 leading-snug">
-                          {t('patient.autoMatch.consentText')}
-                        </span>
-                      </label>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="auto-match-consent"
+                          className={`min-h-[2.75rem] rounded-2xl p-3 flex items-start gap-3 border cursor-pointer select-none transition-colors ${
+                            consent
+                              ? 'bg-success-soft/70 dark:bg-success-darkSoft/60 border-success/40 dark:border-success-dark/40'
+                              : consentError
+                                ? 'neu-flat-sm border-danger/45 dark:border-danger-dark/45'
+                                : 'neu-flat-sm border-white/75 dark:border-white/10'
+                          }`}
+                        >
+                          <input
+                            id="auto-match-consent"
+                            type="checkbox"
+                            checked={consent}
+                            aria-invalid={Boolean(consentError)}
+                            aria-describedby={consentError ? 'auto-match-consent-error' : undefined}
+                            onChange={(e) => {
+                              setConsentTouched(true);
+                              setConsent(e.target.checked);
+                            }}
+                            className="w-4 h-4 rounded accent-primary mt-1 cursor-pointer shrink-0"
+                          />
+                          <span className="text-sm text-slate-600 dark:text-slate-300 leading-snug">
+                            {t('patient.autoMatch.consentText')}
+                          </span>
+                        </label>
+                        {consentError && (
+                          <p
+                            id="auto-match-consent-error"
+                            role="alert"
+                            data-testid="auto-match-consent-error"
+                            className="text-xs font-semibold text-danger dark:text-danger-dark px-1"
+                          >
+                            {consentError}
+                          </p>
+                        )}
+                      </div>
                     </div>
 
                     {/* Sticky Footer */}
@@ -829,14 +959,14 @@ export default function AutoMatchModal({
                         </button>
                         <button
                           type="submit"
-                          disabled={submitting || loadingServices || services.length === 0}
+                          disabled={submitting || !isFormReady}
                           data-testid="auto-match-submit"
-                          className="neu-btn-primary min-h-[2.875rem] px-4 rounded-2xl text-sm font-extrabold shadow-card flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                          className="neu-btn-primary min-h-[2.875rem] px-4 rounded-2xl text-sm font-extrabold shadow-card flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <span>
                             {submitting
                               ? t('patient.autoMatch.submittingBtn')
-                              : t('patient.autoMatch.findCaregiverBtn')}
+                              : t('patient.autoMatch.requestCaregiverBtn')}
                           </span>
                         </button>
                       </div>

@@ -259,11 +259,70 @@ describe('AutoMatchModal', () => {
       expect(screen.getByText('patient.autoMatch.cancelledHeading')).toBeInTheDocument();
     });
 
-    // Return to form and verify Sunday custom date rejection
+    // Return to form and verify inline Sunday custom date validation (aria-invalid + aria-describedby)
     fireEvent.click(screen.getByText('patient.autoMatch.tryAnotherTimeBtn'));
     fireEvent.click(await screen.findByText('patient.providers.moreDatesBtn'));
     const customDate = document.getElementById('auto-match-custom-date');
     fireEvent.change(customDate, { target: { value: '2030-01-20' } }); // Sunday
-    expect(toastMock.error).toHaveBeenCalledWith('patient.providers.sundayDateError');
+    expect(customDate).toHaveAttribute('aria-invalid', 'true');
+    expect(customDate).toHaveAttribute('aria-describedby', 'auto-match-date-error');
+    expect(screen.getByTestId('auto-match-date-error')).toHaveTextContent('patient.providers.sundayDateError');
+  });
+
+  it('pre-selects earliest open slot in 2-col nowrap grid, gates submit until ready, validates inline, and separates service fetch error from empty state', async () => {
+    matchingState.getMatchableServices
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce([
+        { service: 'Nursing Care', duration_minutes: 60, provider_count: 2 },
+      ]);
+
+    render(
+      <MemoryRouter>
+        <AutoMatchModal
+          isOpen={true}
+          onClose={vi.fn()}
+          patientHome={confirmedPin}
+          visitDestination={confirmedPin}
+          onOpenDestinationModal={vi.fn()}
+          onActiveSearchChange={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    // Distinct error state with retry button (not empty state)
+    expect(await screen.findByTestId('auto-match-services-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('auto-match-services-empty')).not.toBeInTheDocument();
+    expect(screen.getByTestId('auto-match-submit')).toBeDisabled();
+
+    // Retry recovers services
+    fireEvent.click(screen.getByTestId('auto-match-services-retry'));
+    expect(await screen.findByTestId('auto-match-service-trigger')).toHaveTextContent('Nursing Care');
+
+    // Pick a guaranteed future Mon-Sat date so morning slots exist
+    const datesListbox = screen.getByRole('listbox', { name: 'patient.providers.appointmentDatesAria' });
+    fireEvent.click(within(datesListbox).getAllByRole('option')[1]);
+
+    // 2-col slot grid with whitespace-nowrap and earliest open slot pre-selected (aria-pressed="true")
+    const slotGrid = await screen.findByTestId('auto-match-slot-grid');
+    expect(slotGrid.className).toContain('grid-cols-2');
+    expect(slotGrid.className).not.toContain('sm:grid-cols-3');
+    const slotButtons = within(slotGrid).getAllByRole('button');
+    expect(slotButtons[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(slotButtons[0].className).toContain('whitespace-nowrap');
+
+    // CTA label differentiated from title, disabled until consent is checked
+    const submitBtn = screen.getByTestId('auto-match-submit');
+    expect(submitBtn).toHaveTextContent('patient.autoMatch.requestCaregiverBtn');
+    expect(submitBtn).toBeDisabled();
+
+    // Check then uncheck consent -> inline error with aria-invalid + aria-describedby
+    const consentBox = screen.getByLabelText('patient.autoMatch.consentText');
+    fireEvent.click(consentBox);
+    expect(submitBtn).not.toBeDisabled();
+    fireEvent.click(consentBox);
+    expect(submitBtn).toBeDisabled();
+    expect(consentBox).toHaveAttribute('aria-invalid', 'true');
+    expect(consentBox).toHaveAttribute('aria-describedby', 'auto-match-consent-error');
+    expect(screen.getByTestId('auto-match-consent-error')).toHaveTextContent('patient.providers.consentRequiredError');
   });
 });
