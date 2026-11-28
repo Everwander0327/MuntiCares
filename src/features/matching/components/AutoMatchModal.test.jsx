@@ -322,7 +322,9 @@ describe('AutoMatchModal', () => {
     fireEvent.click(consentBox);
     expect(submitBtn).toBeDisabled();
     expect(consentBox).toHaveAttribute('aria-invalid', 'true');
-    expect(consentBox).toHaveAttribute('aria-describedby', 'auto-match-consent-error');
+    expect(consentBox).toHaveAttribute('aria-describedby', 'auto-match-consent-error auto-match-consent-scope');
     expect(screen.getByTestId('auto-match-consent-error')).toHaveTextContent('patient.providers.consentRequiredError');
+    expect(screen.getByTestId('auto-match-consent-scope')).toHaveTextContent('patient.autoMatch.consentScopeNote');
+    expect(screen.getByTestId('auto-match-emergency-reminder')).toHaveTextContent('patient.autoMatch.emergencyReminder');
   });
 });

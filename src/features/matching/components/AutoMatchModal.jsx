@@ -12,7 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { WORKING_HOURS, getServiceDurationMinutes, getServiceSlotsCount } from '@/config/constants';
+import { WORKING_HOURS, getServiceDurationMinutes } from '@/config/constants';
 import {
   toLocalDateKey,
   parseLocalDate,
@@ -133,7 +133,6 @@ export default function AutoMatchModal({
   );
 
   const durationMinutes = selectedServiceMeta?.duration_minutes ?? getServiceDurationMinutes(selectedService);
-  const serviceSlotsCount = Math.max(1, Math.round(durationMinutes / WORKING_HOURS.SLOT_DURATION_MINUTES));
 
   const availableSlots = useMemo(
     () => generateSlotCandidates(selectedDate, durationMinutes),
@@ -527,12 +526,8 @@ export default function AutoMatchModal({
                           </span>
                           {selectedService && (
                             <span className="text-xs font-extrabold text-link dark:text-primary-400 tabular-nums">
-                              {t('patient.providers.durationSummary', {
+                              {t('patient.autoMatch.durationHomeVisit', {
                                 mins: durationMinutes,
-                                count: serviceSlotsCount,
-                                slotWord: serviceSlotsCount === 1
-                                  ? t('patient.providers.slotSingle')
-                                  : t('patient.providers.slotContiguous'),
                               })}
                             </span>
                           )}
@@ -610,11 +605,6 @@ export default function AutoMatchModal({
                                     {services.map((s) => {
                                       const isSelected = selectedService === s.service;
                                       const sMins = s.duration_minutes ?? getServiceDurationMinutes(s.service);
-                                      const sSlots = Math.max(
-                                        1,
-                                        Math.round(sMins / WORKING_HOURS.SLOT_DURATION_MINUTES) ||
-                                          getServiceSlotsCount(s.service)
-                                      );
                                       return (
                                         <button
                                           key={s.service}
@@ -636,12 +626,8 @@ export default function AutoMatchModal({
                                               {translateService(s.service)}
                                             </span>
                                             <span className={`text-xs block ${isSelected ? 'opacity-90' : 'text-tertiary'}`}>
-                                              {t('patient.providers.durationSummary', {
+                                              {t('patient.autoMatch.durationHomeVisit', {
                                                 mins: sMins,
-                                                count: sSlots,
-                                                slotWord: sSlots === 1
-                                                  ? t('patient.providers.slotSingle')
-                                                  : t('patient.providers.slotPlural'),
                                               })}
                                             </span>
                                           </div>
@@ -893,20 +879,20 @@ export default function AutoMatchModal({
                           htmlFor="auto-match-notes"
                           className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block"
                         >
-                          {t('patient.providers.notesInputLabel')}
+                          {t('patient.autoMatch.notesInputLabel')}
                         </label>
                         <input
                           id="auto-match-notes"
                           type="text"
                           value={notes}
                           onChange={(e) => setNotes(e.target.value)}
-                          placeholder={t('patient.providers.notesInputPlaceholder')}
+                          placeholder={t('patient.autoMatch.notesInputPlaceholder')}
                           className="w-full min-h-[2.75rem] neu-inset rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-transparent border border-white/60 dark:border-white/10"
                         />
                       </div>
 
-                      {/* Required Consent Checkbox */}
-                      <div className="space-y-1">
+                      {/* Required Consent Checkbox + 90-day scope/expiry note */}
+                      <div className="space-y-1.5">
                         <label
                           htmlFor="auto-match-consent"
                           className={`min-h-[2.75rem] rounded-2xl p-3 flex items-start gap-3 border cursor-pointer select-none transition-colors ${
@@ -922,7 +908,7 @@ export default function AutoMatchModal({
                             type="checkbox"
                             checked={consent}
                             aria-invalid={Boolean(consentError)}
-                            aria-describedby={consentError ? 'auto-match-consent-error' : undefined}
+                            aria-describedby={consentError ? 'auto-match-consent-error auto-match-consent-scope' : 'auto-match-consent-scope'}
                             onChange={(e) => {
                               setConsentTouched(true);
                               setConsent(e.target.checked);
@@ -933,6 +919,13 @@ export default function AutoMatchModal({
                             {t('patient.autoMatch.consentText')}
                           </span>
                         </label>
+                        <p
+                          id="auto-match-consent-scope"
+                          data-testid="auto-match-consent-scope"
+                          className="text-sm text-tertiary px-1 leading-snug"
+                        >
+                          {t('patient.autoMatch.consentScopeNote')}
+                        </p>
                         {consentError && (
                           <p
                             id="auto-match-consent-error"
@@ -943,6 +936,17 @@ export default function AutoMatchModal({
                             {consentError}
                           </p>
                         )}
+                      </div>
+
+                      {/* Non-emergency safety notice */}
+                      <div
+                        data-testid="auto-match-emergency-reminder"
+                        className="flex items-start gap-2 rounded-xl px-3 py-2.5 bg-warning-soft/70 dark:bg-warning-darkSoft/50 border border-warning/30 dark:border-warning-dark/30 text-sm text-warning dark:text-warning-dark"
+                      >
+                        <WarningCircle className="w-4 h-4 shrink-0 mt-0.5" weight="fill" aria-hidden="true" />
+                        <span className="font-semibold leading-snug">
+                          {t('patient.autoMatch.emergencyReminder')}
+                        </span>
                       </div>
                     </div>
 

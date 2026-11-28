@@ -177,9 +177,9 @@ describe('ProviderMatchOfferOverlay', () => {
     });
   });
 
-  it('uses z-overlay, locks body scroll, focuses Accept, blocks Escape, announces via aria-live, and shows queue count', async () => {
-    const first = { ...liveOffer(), id: 'offer-q1', expires_at: new Date(Date.now() + 12_000).toISOString() };
-    const second = { ...liveOffer(), id: 'offer-q2', expires_at: new Date(Date.now() + 50_000).toISOString() };
+  it('uses z-overlay, locks body scroll, focuses Accept, blocks Escape, announces via aria-live, shows queue count, solid ping dot, and same-barangay copy under 0.5 km', async () => {
+    const first = { ...liveOffer(), id: 'offer-q1', distance_km: 0.0, expires_at: new Date(Date.now() + 12_000).toISOString() };
+    const second = { ...liveOffer(), id: 'offer-q2', distance_km: 2.3, expires_at: new Date(Date.now() + 50_000).toISOString() };
     supabaseState.pendingOffers.data = [first, second];
 
     render(
@@ -216,5 +216,9 @@ describe('ProviderMatchOfferOverlay', () => {
     // Progress bar uses scaleX transform (not width)
     const bar = screen.getByTestId('match-offer-progress');
     expect(bar.style.transform).toMatch(/^scaleX\(/);
+
+    // Solid inner ping dot + same-barangay copy when distance_km < 0.5
+    expect(screen.getByTestId('match-offer-ping-dot')).toBeInTheDocument();
+    expect(screen.getByTestId('match-offer-distance')).toHaveTextContent('provider.matching.distanceSameBarangay');
   });
 });

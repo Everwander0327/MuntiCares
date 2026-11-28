@@ -257,8 +257,15 @@ export default function ProviderMatchOfferOverlay() {
   const formattedTimeWindow = activeOffer
     ? formatSlotLabel(activeOffer.visit_time, activeOffer.duration_minutes || 30)
     : '';
-  const formattedDistance =
-    activeOffer?.distance_km != null ? Number(activeOffer.distance_km).toFixed(1) : '0.0';
+  const distanceKm =
+    activeOffer?.distance_km != null && Number.isFinite(Number(activeOffer.distance_km))
+      ? Number(activeOffer.distance_km)
+      : null;
+  const formattedDistance = distanceKm != null ? distanceKm.toFixed(1) : '0.0';
+  const distanceLabel =
+    distanceKm != null && distanceKm < 0.5
+      ? t('provider.matching.distanceSameBarangay')
+      : t('provider.matching.distanceApprox', { km: formattedDistance });
 
   const removeOffer = (offerId) => {
     setOffers((prev) => prev.filter((o) => o.id !== offerId));
@@ -382,7 +389,15 @@ export default function ProviderMatchOfferOverlay() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-soft dark:bg-success-darkSoft text-success dark:text-success-dark text-2xs font-extrabold uppercase tracking-wider">
-                              <span className="w-2 h-2 rounded-full bg-success dark:bg-success-dark animate-ping inline-block" aria-hidden="true" />
+                              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                                {!prefersReducedMotion && (
+                                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success dark:bg-success-dark opacity-75" />
+                                )}
+                                <span
+                                  data-testid="match-offer-ping-dot"
+                                  className="relative inline-flex rounded-full h-2 w-2 bg-success dark:bg-success-dark"
+                                />
+                              </span>
                               <span>{t('provider.matching.newOfferBadge')}</span>
                             </div>
                             {liveOffers.length > 1 && (
@@ -465,8 +480,11 @@ export default function ProviderMatchOfferOverlay() {
                             <span className="text-sm font-extrabold text-slate-900 dark:text-white block truncate">
                               {activeOffer.approximate_area || 'Muntinlupa City'}
                             </span>
-                            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
-                              {t('provider.matching.distanceApprox', { km: formattedDistance })}
+                            <span
+                              data-testid="match-offer-distance"
+                              className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums"
+                            >
+                              {distanceLabel}
                             </span>
                           </div>
                         </div>
