@@ -36,12 +36,13 @@ import { buildIpsBundle } from '@/lib/fhir';
 import PatientRecordModal from '../components/PatientRecordModal';
 import { fetchConsentGrant } from '../lib/consent';
 import { recordProviderFhirExport } from '../lib/fhirAudit';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 
 const PatientProfileView = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user: authUser } = useAuth(); // need to import useAuth
-  const { t, formatDate, translateService } = useLanguage();
+  const { t, language, formatDate, translateService } = useLanguage();
   const consentRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [patient, setPatient] = useState(null);
@@ -65,7 +66,13 @@ const PatientProfileView = () => {
       }
     } catch (err) {
       console.error('Error opening file:', err);
-      toast.error(t('provider.patientProfile.openDocFailed'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'records',
+          fallbackKey: 'provider.patientProfile.openDocFailed',
+        })
+      );
     }
   };
 
@@ -274,7 +281,13 @@ const PatientProfileView = () => {
     } catch (err) {
       console.error('FHIR export error:', err);
       setFhirOpen(false);
-      toast.error(t('provider.patientProfile.fhirFailed'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'fhir',
+          fallbackKey: 'provider.patientProfile.fhirFailed',
+        })
+      );
     } finally {
       setFhirLoading(false);
     }

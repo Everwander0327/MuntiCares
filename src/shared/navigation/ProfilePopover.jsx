@@ -10,17 +10,34 @@ import {
   Users,
   Megaphone,
   Briefcase,
-  ShieldCheck,
-  Lifebuoy,
   SignOut,
   CaretDown,
   Globe,
 } from '@phosphor-icons/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { usePresence } from '@/contexts/PresenceContext';
+import ProviderOnlineToggle, {
+  ProviderPresenceBadge,
+} from '@/features/matching/components/ProviderOnlineToggle';
+import { useProviderOnlineStatus } from '@/features/matching/hooks/useProviderOnlineStatus';
 
 const ProfilePopover = ({ user, currentRole, onLogout }) => {
   const { language, setLanguage, t, translateRole } = useLanguage();
+  const presence = usePresence();
+  const [fallbackPatientOnline, setFallbackPatientOnline] = useState(true);
+  const providerOnline = useProviderOnlineStatus({ enabled: currentRole === 'provider' });
+  const isPatientOnline = presence ? presence.isSelfOnline : fallbackPatientOnline;
+  const setPatientOnline = useCallback(
+    (next) => {
+      if (presence?.setSelfOnline) return presence.setSelfOnline(next);
+      setFallbackPatientOnline(Boolean(next));
+      return true;
+    },
+    [presence]
+  );
+  const hasPresenceToggle = currentRole === 'provider' || currentRole === 'patient';
+  const currentOnline = currentRole === 'provider' ? providerOnline.isOnline : isPatientOnline;
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
   const triggerRef = useRef(null);
@@ -140,10 +157,18 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
               <span className="text-xs font-black">{user.initials}</span>
             )}
           </div>
-          <span
-            className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-surface-page dark:ring-surface-dark"
-            aria-hidden="true"
-          />
+          {hasPresenceToggle ? (
+            <ProviderPresenceBadge
+              online={currentOnline}
+              size="xs"
+              className="absolute -bottom-0.5 -right-0.5 ring-2 ring-surface-page dark:ring-surface-dark"
+            />
+          ) : (
+            <span
+              className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-surface-page dark:ring-surface-dark"
+              aria-hidden="true"
+            />
+          )}
         </div>
         <CaretDown
           className={`hidden sm:block w-3.5 h-3.5 text-txt-secondary dark:text-txt-darkSecondary transition-transform duration-200 ${
@@ -178,10 +203,18 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
                       <span>{user.initials}</span>
                     )}
                   </div>
-                  <span
-                    className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-surface-shell dark:ring-surface-dark"
-                    aria-hidden="true"
-                  />
+                  {hasPresenceToggle ? (
+                    <ProviderPresenceBadge
+                      online={currentOnline}
+                      size="sm"
+                      className="absolute -bottom-0.5 -right-0.5 ring-2 ring-surface-shell dark:ring-surface-dark"
+                    />
+                  ) : (
+                    <span
+                      className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-surface-shell dark:ring-surface-dark"
+                      aria-hidden="true"
+                    />
+                  )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="font-display font-extrabold text-sm text-txt-primary dark:text-txt-darkPrimary truncate">
@@ -197,6 +230,33 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
               </div>
 
               <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
+
+              {currentRole === 'provider' && (
+                <>
+                  <ProviderOnlineToggle variant="menu" statusState={providerOnline} />
+                  <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
+                </>
+              )}
+
+              {currentRole === 'patient' && (
+                <>
+                  <ProviderOnlineToggle
+                    variant="menu"
+                    statusState={{
+                      loading: false,
+                      saving: false,
+                      isOnline: isPatientOnline,
+                      isPendingVerification: false,
+                      setOnlineStatus: setPatientOnline,
+                    }}
+                    onlineSubtitle={t('popover.patientOnlineSubtitle')}
+                    offlineSubtitle={t('popover.patientOfflineSubtitle')}
+                    testIdPrefix="patient"
+                    showRuleNote={false}
+                  />
+                  <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
+                </>
+              )}
 
               {/* Group 1: Profile, Settings, Personalization */}
               <div className="space-y-0.5">
@@ -220,20 +280,22 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
                   <span className="flex-1 truncate">{t('popover.settings')}</span>
                 </Link>
 
-                <Link
-                  to={`/${currentRole}/settings?tab=personalization`}
-                  role="menuitem"
-                  onClick={() => setOpen(false)}
-                  className={rowClass(isPersonalizationActive)}
-                >
-                  <SlidersHorizontal className="w-4 h-4 shrink-0 text-txt-secondary dark:text-txt-darkSecondary group-hover:text-link dark:group-hover:text-link" />
-                  <span className="flex-1 truncate">{t('popover.personalization')}</span>
-                  {currentRole === 'patient' && (
-                    <span className="text-[0.6875rem] font-bold text-link px-2 py-0.5 rounded-md bg-primary/10">
-                      {t('popover.consentBadge')}
-                    </span>
-                  )}
-                </Link>
+                {currentRole !== 'provider' && (
+                  <Link
+                    to={`/${currentRole}/settings?tab=personalization`}
+                    role="menuitem"
+                    onClick={() => setOpen(false)}
+                    className={rowClass(isPersonalizationActive)}
+                  >
+                    <SlidersHorizontal className="w-4 h-4 shrink-0 text-txt-secondary dark:text-txt-darkSecondary group-hover:text-link dark:group-hover:text-link" />
+                    <span className="flex-1 truncate">{t('popover.personalization')}</span>
+                    {currentRole === 'patient' && (
+                      <span className="text-[0.6875rem] font-bold text-link px-2 py-0.5 rounded-md bg-primary/10">
+                        {t('popover.consentBadge')}
+                      </span>
+                    )}
+                  </Link>
+                )}
               </div>
 
               <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
@@ -296,31 +358,7 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
 
               <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
 
-              {/* Group 3: Privacy & Help */}
-              <div className="space-y-0.5">
-                <Link
-                  to="/privacy"
-                  role="menuitem"
-                  onClick={() => setOpen(false)}
-                  className={rowClass(location.pathname === '/privacy')}
-                >
-                  <ShieldCheck className="w-4 h-4 shrink-0 text-txt-secondary dark:text-txt-darkSecondary group-hover:text-link dark:group-hover:text-link" />
-                  <span className="flex-1 truncate">{t('popover.privacyTerms')}</span>
-                </Link>
-                <Link
-                  to={`/${currentRole}/settings?tab=privacy`}
-                  role="menuitem"
-                  onClick={() => setOpen(false)}
-                  className={rowClass(isSettingsRoute && activeTab === 'privacy')}
-                >
-                  <Lifebuoy className="w-4 h-4 shrink-0 text-txt-secondary dark:text-txt-darkSecondary group-hover:text-link dark:group-hover:text-link" />
-                  <span className="flex-1 truncate">{t('popover.helpData')}</span>
-                </Link>
-              </div>
-
-              <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
-
-              {/* Group 4: Sign Out */}
+              {/* Group 3: Sign Out */}
               <button
                 type="button"
                 role="menuitem"

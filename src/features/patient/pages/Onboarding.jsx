@@ -39,6 +39,7 @@ import {
 } from '@/features/patient/utils/patientProfile';
 import { buildOnboardingDraft } from '@/features/patient/utils/onboardingDraft';
 import { resolveOnboardingMedicalFields } from '@/features/patient/utils/onboardingHydrate';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 
 // The map chunk pulls in MapLibre; it is only needed on step 2.
 const ModernLocationPicker = lazy(() => import('@/features/tracking/components/ModernLocationPicker'));
@@ -408,8 +409,10 @@ export default function Onboarding({ isPreview = false }) {
       } catch (err) {
         if (mounted) {
           setLoadError(
-            err?.message ||
-              t('patient.onboarding.loadErrorBanner')
+            getFriendlyErrorMessage(err, {
+              lang: language,
+              fallbackKey: 'patient.onboarding.loadErrorBanner',
+            })
           );
         }
       } finally {
@@ -786,7 +789,12 @@ export default function Onboarding({ isPreview = false }) {
       toast.success(t('patient.onboarding.saveSuccessToast'));
     } catch (err) {
       console.error('[onboarding] saveProfile failed:', err);
-      setSaveError(t('patient.onboarding.saveFallbackError'));
+      setSaveError(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          fallbackKey: 'patient.onboarding.saveFallbackError',
+        })
+      );
     } finally {
       setSaving(false);
     }
@@ -1068,7 +1076,7 @@ export default function Onboarding({ isPreview = false }) {
                 className="mb-5 flex flex-col gap-2 rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 dark:border-warning-dark/30 dark:bg-warning-darkSoft"
               >
                 <p className="text-sm font-medium text-warning dark:text-warning-dark">
-                  {t('patient.onboarding.loadErrorBanner')}
+                  {loadError || t('patient.onboarding.loadErrorBanner')}
                 </p>
                 <button
                   type="button"
@@ -1292,7 +1300,7 @@ export default function Onboarding({ isPreview = false }) {
                           className="flex items-center justify-between gap-3 rounded-2xl border border-warning/30 bg-warning-soft/95 backdrop-blur-md px-4 py-2.5 shadow-softer dark:border-warning-dark/30 dark:bg-warning-darkSoft/95"
                         >
                           <p className="text-sm font-medium text-warning dark:text-warning-dark">
-                            {t('patient.onboarding.loadErrorBanner')}
+                            {loadError || t('patient.onboarding.loadErrorBanner')}
                           </p>
                           <button
                             type="button"

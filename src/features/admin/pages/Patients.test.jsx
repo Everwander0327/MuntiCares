@@ -24,6 +24,7 @@ const supabaseMock = vi.hoisted(() => {
 
   const state = {
     shouldFail: false,
+    updateError: null,
     users: [],
     requestsByPatient: {},
     updateCalls: [],
@@ -32,6 +33,7 @@ const supabaseMock = vi.hoisted(() => {
 
   const reset = () => {
     state.shouldFail = false;
+    state.updateError = null;
     state.updateCalls = [];
     state.deleteCalls = [];
     state.users = [
@@ -104,6 +106,9 @@ const supabaseMock = vi.hoisted(() => {
         update: vi.fn((payload) => ({
           eq: vi.fn((_col, id) => {
             state.updateCalls.push({ payload, ids: [id] });
+            if (state.updateError) {
+              return Promise.resolve({ error: state.updateError });
+            }
             state.users = state.users.map((u) => (u.id === id ? { ...u, ...payload } : u));
             return Promise.resolve({ error: null });
           }),
@@ -358,5 +363,26 @@ describe('AdminPatients (Option 1 Clinical Split + Mobile Sheet)', () => {
         })
       ).toBeInTheDocument();
     });
+  });
+
+  it('maps database constraint errors on patient update to a friendly toast without raw SQL text', async () => {
+    mockViewport({ desktop: true });
+    supabaseMock.state.updateError = {
+      code: '23505',
+      message: 'duplicate key value violates unique constraint "users_email_key"',
+    };
+    renderPatients();
+
+    const inspector = await waitFor(() => screen.getByLabelText('Patient inspector'));
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Edit Info' }));
+    fireEvent.change(screen.getByLabelText('Email Address'), { target: { value: 'taken@munticares.ph' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => {
+      expect(toastMock.error).toHaveBeenCalledWith(
+        'An account with this email address already exists. Please sign in instead.'
+      );
+    });
+    expect(toastMock.error).not.toHaveBeenCalledWith(expect.stringContaining('users_email_key'));
   });
 });

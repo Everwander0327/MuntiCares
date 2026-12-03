@@ -1,4 +1,6 @@
 import { supabase } from '@/lib/supabase';
+import { getStoredLanguage } from '@/i18n';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 
 // Free OSM Nominatim. Policy: max 1 req/sec, cache results, identify the app.
 const NOMINATIM = 'https://nominatim.openstreetmap.org';
@@ -83,17 +85,35 @@ export async function reverseGeocode(lat, lng) {
 export async function savePatientCoords(userId, { lat, lng }) {
   const latitude = Number(lat);
   const longitude = Number(lng);
+  const lang = getStoredLanguage();
   // A bad pin poisons routing, geofence arrival and the visit address, so only
   // finite in-range coordinates are persisted.
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)
     || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
-    throw new Error('Invalid coordinates');
+    const err = new Error(
+      getFriendlyErrorMessage(
+        { code: '22023', message: 'Invalid destination coordinates' },
+        { lang, context: 'location', fallbackKey: 'errors.tracking.invalidCoords' }
+      )
+    );
+    err.code = '22023';
+    throw err;
   }
   const { error } = await supabase
     .from('patients')
     .update({ latitude, longitude, geocoded_at: new Date().toISOString() })
     .eq('user_id', userId);
-  if (error) throw error;
+  if (error) {
+    const err = new Error(
+      getFriendlyErrorMessage(error, {
+        lang,
+        context: 'location',
+        fallbackKey: 'errors.tracking.saveDestFailed',
+      })
+    );
+    if (error.code !== undefined) err.code = error.code;
+    throw err;
+  }
 }
 
 /**

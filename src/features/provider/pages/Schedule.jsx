@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import DashboardLayout from '@/layouts/DashboardLayout';
 import {
@@ -13,8 +13,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { supabase } from '@/lib/supabase';
+import { getFriendlyErrorMessage, isSlotConflictError } from '@/lib/errorMessages';
 import { SkeletonPage } from '@/shared/ui';
 import PatientRecordModal from '../components/PatientRecordModal';
+import CompleteVisitNotesModal from '../components/CompleteVisitNotesModal';
 import ProviderVerificationBanner from '../components/ProviderVerificationBanner';
 import { useProviderVerification } from '../lib/useProviderVerification';
 import ArrivalOverrideDialog from '@/features/tracking/components/ArrivalOverrideDialog';
@@ -30,8 +32,8 @@ import useSearchQueryParam from '@/hooks/useSearchQueryParam';
 
 const getStatusFlow = (t) => ({
   Accepted: { next: 'On The Way', label: t('provider.schedule.flowOnTheWay'), color: 'neu-btn-primary text-white' },
-  'On The Way': { next: 'Arrived', label: t('provider.schedule.flowMarkArrived'), color: 'neu-btn bg-amber-500 text-white hover:bg-amber-600' },
-  Arrived: { next: 'Completed', label: t('provider.schedule.flowCompleteVisit'), color: 'neu-btn bg-emerald-600 text-white hover:bg-emerald-700' },
+  'On The Way': { next: 'Arrived', label: t('provider.schedule.flowMarkArrived'), color: 'bg-amber-500 text-white hover:bg-amber-600' },
+  Arrived: { next: 'Completed', label: t('provider.schedule.flowCompleteVisit'), color: 'bg-emerald-600 text-white hover:bg-emerald-700' },
 });
 
 const STATUS_BADGE = {
@@ -93,6 +95,8 @@ const ProviderSchedule = () => {
 
   // Modal state
   const [modalPatient, setModalPatient] = useState(null);
+  const [completingVisit, setCompletingVisit] = useState(null);
+  const completeTriggerRef = useRef(null);
 
   // Collapsible cards state: Completed visits start collapsed ("para hindi messy"),
   // active visits (Accepted, On The Way, Arrived) start expanded.
@@ -371,15 +375,30 @@ const ProviderSchedule = () => {
   };
 
   // Status update
-  const handleStatusUpdate = async (appointmentId, newStatus) => {
+  const handleStatusUpdate = async (appointmentId, newStatus, triggerEl = null) => {
     if (!isVerifiedProvider) {
       toast.error(t('provider.verification.actionLockedToast'));
       return;
     }
+    const appt = appointments.find(a => a.id === appointmentId);
+    if (newStatus === 'Completed') {
+      if (!appt) return;
+      completeTriggerRef.current = triggerEl;
+      setCompletingVisit({
+        id: appt.id,
+        patientId: appt.patientId,
+        patientName: appt.patient || t('provider.schedule.unknown'),
+        patientAvatar: appt.avatarUrl,
+        service: appt.service,
+        rawDate: appt.date,
+        timeLabel: appt.timeLabel,
+        status: appt.status,
+      });
+      return;
+    }
+
     setUpdatingId(appointmentId);
     try {
-      const appt = appointments.find(a => a.id === appointmentId);
-
       if (newStatus === 'Arrived') {
         const res = await markVisitArrived(appointmentId);
         if (!res?.ok) {
@@ -406,27 +425,35 @@ const ProviderSchedule = () => {
         .eq('status', appt?.status ?? newStatus)
         .select('id');
 
-      if (error) throw error;
+      if (error) {
+        if (isSlotConflictError(error) || error.code === '23505') {
+          toast.error(
+            getFriendlyErrorMessage(error, {
+              lang: language,
+              context: 'booking',
+              fallbackKey: 'provider.schedule.updateFailed',
+            })
+          );
+          return;
+        }
+        throw error;
+      }
       if (!updated?.length) {
         toast.error(t('provider.schedule.statusChangedElsewhere'));
         return;
       }
 
       setAppointments(prev => prev.map(a => a.id === appointmentId ? { ...a, status: newStatus } : a));
-
-      if (newStatus === 'Completed') {
-        if (appt) {
-          toast.success(t('provider.schedule.completedToast'));
-          setTimeout(() => {
-            setModalPatient({ id: appt.patientId, name: appt.patient, avatarUrl: appt.avatarUrl });
-          }, 600);
-        }
-      } else {
-        toast.success(t('provider.schedule.updatedToToast', { status: translateStatus(newStatus) }));
-      }
+      toast.success(t('provider.schedule.updatedToToast', { status: translateStatus(newStatus) }));
     } catch (err) {
       console.error(err);
-      toast.error(t('provider.schedule.updateFailed'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'booking',
+          fallbackKey: 'provider.schedule.updateFailed',
+        })
+      );
     } finally {
       setUpdatingId(null);
     }
@@ -448,7 +475,13 @@ const ProviderSchedule = () => {
     } catch (err) {
       console.error(err);
       setArrivalOverride(null);
-      toast.error(err?.message || t('provider.schedule.markArrivedFailed'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'tracking',
+          fallbackKey: 'provider.schedule.markArrivedFailed',
+        })
+      );
     } finally {
       setUpdatingId(null);
     }
@@ -912,7 +945,7 @@ const ProviderSchedule = () => {
                                           whileTap={{ scale: 0.96 }}
                                           disabled={isUpdating || !isVerifiedProvider}
                                           title={!isVerifiedProvider ? t('provider.verification.lockedActionLabel') : undefined}
-                                          onClick={() => handleStatusUpdate(appt.id, statusAction.next)}
+                                          onClick={(e) => handleStatusUpdate(appt.id, statusAction.next, e.currentTarget)}
                                           className={`px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md text-white ${statusAction.color} ${
                                             !isVerifiedProvider ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
                                           }`}
@@ -970,6 +1003,17 @@ const ProviderSchedule = () => {
           patientAvatar={modalPatient.avatarUrl}
         />
       )}
+
+      {/* Pre-Completion Clinical Notes Gate Modal */}
+      <CompleteVisitNotesModal
+        isOpen={Boolean(completingVisit)}
+        onClose={() => setCompletingVisit(null)}
+        visit={completingVisit}
+        triggerRef={completeTriggerRef}
+        onCompleted={(visitId) => {
+          setAppointments(prev => prev.map(a => (a.id === visitId ? { ...a, status: 'Completed' } : a)));
+        }}
+      />
 
       {/* Arrival Override Geolocation Dialog */}
       <ArrivalOverrideDialog

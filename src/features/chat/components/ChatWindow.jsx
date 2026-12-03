@@ -32,6 +32,7 @@ import { usePresence } from '@/contexts/PresenceContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { formatLocalizedDate, translate } from '@/i18n';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import toast from 'react-hot-toast';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import useWebRTCCall from '../hooks/useWebRTCCall';
@@ -212,6 +213,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
   } = useWebRTCCall({
     selfId: currentUser?.id,
     peerId: otherUser?.id,
+    language,
   });
 
   const messagesEndRef = useRef(null);
@@ -748,7 +750,13 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
   const handleStartCall = useCallback(async (type = 'video') => {
     if (!currentUser?.id || !otherUser?.id) return;
 
-    const callId = newCallId();
+    let callId;
+    try {
+      callId = newCallId();
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err, { lang: language, context: 'call' }));
+      return;
+    }
     activeCallIdRef.current = callId;
     markActiveCall(callId);
     callConnectedRef.current = false;
@@ -794,10 +802,16 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
     } catch (err) {
       console.error('Failed to start call:', err);
       markCallFailed(callId, 'Call could not start — microphone or camera unavailable');
-      toast.error(t('chat.window.mediaPermErrorToast'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'media',
+          fallbackKey: 'chat.window.mediaPermErrorToast',
+        })
+      );
       rtcEndCall();
     }
-  }, [currentUser, otherUser?.id, refreshCallRecords, rtcEndCall, rtcJoinCall, rtcStartCall, sendMessage, startCallBroadcast, markActiveCall, t]);
+  }, [currentUser, language, otherUser?.id, refreshCallRecords, rtcEndCall, rtcJoinCall, rtcStartCall, sendMessage, startCallBroadcast, markActiveCall, t]);
 
   const handleEndCall = useCallback((notify = true) => {
     const callId = activeCallIdRef.current;

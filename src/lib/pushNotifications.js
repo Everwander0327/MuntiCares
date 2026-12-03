@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { createWebPushClient } from './webPushClient';
 import { inviteFromPayload, shouldDeliverInvite } from './pushInvite';
+import { getFriendlyErrorMessage } from './errorMessages';
 
 export const CALL_INVITE_EVENT = 'munticares:call-invite';
 export const PUSH_STATE_EVENT = 'munticares:push-state';
@@ -44,7 +45,10 @@ const client = createWebPushClient({
     const { data: { session } } = await supabase.auth.getSession();
     if (!session || (expectedUserId && session.user.id !== expectedUserId)) throw new Error('Your session changed. Sign in and try again.');
     const { data, error } = await supabase.functions.invoke('web-push', { body });
-    if (error || data?.error) throw new Error(data?.error || 'Unable to reach notification service. Please retry.');
+    if (error || data?.error) {
+      const payload = data?.error ? { code: data.error, message: data.error } : error;
+      throw new Error(getFriendlyErrorMessage(payload, { context: 'push', fallbackKey: 'errors.push.serviceUnavailable' }));
+    }
     // Do not attach a completed registration to an account that signed out meanwhile.
     const { data: latest } = await supabase.auth.getSession();
     if (expectedUserId && latest.session?.user.id !== expectedUserId) throw new Error('Your session changed. Sign in and try again.');

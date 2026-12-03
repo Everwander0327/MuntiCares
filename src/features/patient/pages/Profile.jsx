@@ -32,6 +32,7 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { jsPDF } from 'jspdf';
 import { getSignedUrl } from '@/lib/supabaseHelpers';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import { SkeletonPage, EmptyState } from '@/shared/ui';
 import { ProfilePhotoUpload, FhirExportModal, FhirImportModal } from '@/shared/components';
 import { buildIpsBundle } from '@/lib/fhir';
@@ -62,7 +63,7 @@ const PatientProfile = () => {
   const [fhirBundle, setFhirBundle] = useState(null);
   const [fhirLoading, setFhirLoading] = useState(false);
   const { user, logout } = useAuth();
-  const { t, isTagalog, translateService } = useLanguage();
+  const { t, language, isTagalog, translateService } = useLanguage();
   const locale = isTagalog ? 'tl-PH' : 'en-US';
   const navigate = useNavigate();
   
@@ -321,7 +322,13 @@ const PatientProfile = () => {
       }
     } catch (err) {
       console.error('Error saving profile:', err);
-      toast.error(t('patient.profile.saveErrorToast'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'records',
+          fallbackKey: 'patient.profile.saveErrorToast',
+        })
+      );
     } finally {
       setSaving(false);
     }
@@ -391,7 +398,13 @@ const PatientProfile = () => {
       setDocPendingDelete(null);
     } catch (err) {
       console.error('Error deleting document:', err);
-      toast.error(t('patient.profile.deleteDocError'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'storage',
+          fallbackKey: 'patient.profile.deleteDocError',
+        })
+      );
     } finally {
       setDeletingDoc(false);
     }
@@ -444,7 +457,13 @@ const PatientProfile = () => {
       toast.success(t('patient.profile.uploadSuccess'));
     } catch (err) {
       console.error('Upload error:', err);
-      toast.error(t('patient.profile.uploadError'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'upload',
+          fallbackKey: 'patient.profile.uploadError',
+        })
+      );
     } finally {
       setUploading(false);
       event.target.value = ''; // Reset input
@@ -521,7 +540,13 @@ const PatientProfile = () => {
     } catch (err) {
       console.error('FHIR export error:', err);
       setFhirOpen(false);
-      toast.error(t('patient.profile.fhirErrorToast'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'fhir',
+          fallbackKey: 'patient.profile.fhirErrorToast',
+        })
+      );
     } finally {
       setFhirLoading(false);
     }
@@ -531,77 +556,81 @@ const PatientProfile = () => {
   const handleFhirImportMerge = async (merged) => {
     if (!user?.id || !merged) return;
 
-    if (merged.hasPatientUpdate) {
-      const patientPayload = {
-        user_id: user.id,
-        ...merged.patientPatch,
-      };
-      let { error } = await supabase
-        .from('patients')
-        .upsert(patientPayload, { onConflict: 'user_id' });
-
-      if (error && isMissingColumnError(error)) {
-        const legacyPayload = { ...patientPayload };
-        delete legacyPayload.date_of_birth;
-        delete legacyPayload.emergency_contact_name;
-        delete legacyPayload.emergency_contact_phone;
-        ({ error } = await supabase
-          .from('patients')
-          .upsert(legacyPayload, { onConflict: 'user_id' }));
-      }
-      if (error) throw error;
-      if (merged.patientPatch.address) {
-        initialAddressRef.current = merged.patientPatch.address;
-      }
-    }
-
-    if (merged.hasMedicalHistoryUpdate) {
-      const { data: existingMH, error: historyLookupError } = await supabase
-        .from('medical_histories')
-        .select('id')
-        .eq('patient_id', user.id);
-      if (historyLookupError) throw historyLookupError;
-      const hasExisting = Array.isArray(existingMH) && existingMH.length > 0;
-
-      const mhPayload = {
-        patient_id: user.id,
-        allergies: merged.nextProfile.allergies || '',
-        chronic_conditions: merged.nextProfile.chronic_conditions || '',
-        past_surgeries: merged.nextProfile.past_surgeries || '',
-        ...(merged.medicalHistoryPatch.medications !== undefined
-          ? { medications: merged.medicalHistoryPatch.medications }
-          : {}),
-        ...(merged.medicalHistoryPatch.blood_type !== undefined
-          ? { blood_type: merged.medicalHistoryPatch.blood_type }
-          : {}),
-      };
-
-      let { error: mhError } = await saveMedicalHistory(supabase, user.id, mhPayload, hasExisting);
-      if (mhError && isMissingColumnError(mhError)) {
-        const legacyMhPayload = {
-          patient_id: user.id,
-          allergies: mhPayload.allergies,
-          chronic_conditions: mhPayload.chronic_conditions,
-          past_surgeries: mhPayload.past_surgeries,
+    try {
+      if (merged.hasPatientUpdate) {
+        const patientPayload = {
+          user_id: user.id,
+          ...merged.patientPatch,
         };
-        ({ error: mhError } = await saveMedicalHistory(
-          supabase,
-          user.id,
-          legacyMhPayload,
-          hasExisting
-        ));
-      }
-      if (mhError) throw mhError;
-      setHistoryLoaded(true);
-    }
+        let { error } = await supabase
+          .from('patients')
+          .upsert(patientPayload, { onConflict: 'user_id' });
 
-    setProfile(merged.nextProfile);
-    savedBaselineRef.current = {
-      profile: merged.nextProfile,
-      homeCoords,
-      addressDraftMeta,
-    };
-    setSavedSnapshot(buildProfileSnapshot(merged.nextProfile, homeCoords));
+        if (error && isMissingColumnError(error)) {
+          const legacyPayload = { ...patientPayload };
+          delete legacyPayload.date_of_birth;
+          delete legacyPayload.emergency_contact_name;
+          delete legacyPayload.emergency_contact_phone;
+          ({ error } = await supabase
+            .from('patients')
+            .upsert(legacyPayload, { onConflict: 'user_id' }));
+        }
+        if (error) throw error;
+        if (merged.patientPatch.address) {
+          initialAddressRef.current = merged.patientPatch.address;
+        }
+      }
+
+      if (merged.hasMedicalHistoryUpdate) {
+        const { data: existingMH, error: historyLookupError } = await supabase
+          .from('medical_histories')
+          .select('id')
+          .eq('patient_id', user.id);
+        if (historyLookupError) throw historyLookupError;
+        const hasExisting = Array.isArray(existingMH) && existingMH.length > 0;
+
+        const mhPayload = {
+          patient_id: user.id,
+          allergies: merged.nextProfile.allergies || '',
+          chronic_conditions: merged.nextProfile.chronic_conditions || '',
+          past_surgeries: merged.nextProfile.past_surgeries || '',
+          ...(merged.medicalHistoryPatch.medications !== undefined
+            ? { medications: merged.medicalHistoryPatch.medications }
+            : {}),
+          ...(merged.medicalHistoryPatch.blood_type !== undefined
+            ? { blood_type: merged.medicalHistoryPatch.blood_type }
+            : {}),
+        };
+
+        let { error: mhError } = await saveMedicalHistory(supabase, user.id, mhPayload, hasExisting);
+        if (mhError && isMissingColumnError(mhError)) {
+          const legacyMhPayload = {
+            patient_id: user.id,
+            allergies: mhPayload.allergies,
+            chronic_conditions: mhPayload.chronic_conditions,
+            past_surgeries: mhPayload.past_surgeries,
+          };
+          ({ error: mhError } = await saveMedicalHistory(
+            supabase,
+            user.id,
+            legacyMhPayload,
+            hasExisting
+          ));
+        }
+        if (mhError) throw mhError;
+        setHistoryLoaded(true);
+      }
+
+      setProfile(merged.nextProfile);
+      savedBaselineRef.current = {
+        profile: merged.nextProfile,
+        homeCoords,
+        addressDraftMeta,
+      };
+      setSavedSnapshot(buildProfileSnapshot(merged.nextProfile, homeCoords));
+    } catch (err) {
+      throw new Error(getFriendlyErrorMessage(err, { lang: language, context: 'records' }));
+    }
   };
 
   // PDF Generation
@@ -1692,7 +1721,11 @@ const PatientProfile = () => {
 
                             {note.attachment_url && (
                               <motion.button whileTap={{ scale: 0.96 }} type="button"
-                                onClick={async () => { const url = await getSignedUrl(note.attachment_url, 3600); if (url) window.open(url, '_blank'); }}
+                                onClick={async () => {
+                                  const url = await getSignedUrl(note.attachment_url, 3600);
+                                  if (url) window.open(url, '_blank');
+                                  else toast.error(t('patient.profile.openDocError'));
+                                }}
                                 className="neu-btn min-h-[2.75rem] px-4 py-2 rounded-xl inline-flex items-center gap-2 text-xs text-link font-bold transition-all cursor-pointer"
                               >
                                 <FileText className="w-3.5 h-3.5" />

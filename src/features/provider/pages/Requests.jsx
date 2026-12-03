@@ -30,10 +30,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { supabase } from '@/lib/supabase';
+import { getFriendlyErrorMessage, isSlotConflictError } from '@/lib/errorMessages';
 import { SkeletonPage, EmptyState } from '@/shared/ui';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
 import ProviderVerificationBanner from '../components/ProviderVerificationBanner';
+import CompleteVisitNotesModal from '../components/CompleteVisitNotesModal';
 import { useProviderVerification } from '../lib/useProviderVerification';
 
 const staggerContainer = {
@@ -46,8 +48,8 @@ const staggerItem = {
 
 const getStatusFlow = (t) => ({
   Accepted: { next: 'On The Way', icon: <NavigationArrow className="w-3.5 h-3.5" />, label: t('provider.requests.flowStartTravel'), color: 'neu-btn-primary text-white' },
-  'On The Way': { next: 'Arrived', icon: <House className="w-3.5 h-3.5" />, label: t('provider.requests.flowMarkArrived'), color: 'neu-btn bg-amber-500 text-white hover:bg-amber-600' },
-  Arrived: { next: 'Completed', icon: <CheckCircle className="w-3.5 h-3.5" />, label: t('provider.requests.flowCompleteVisit'), color: 'neu-btn bg-emerald-600 text-white hover:bg-emerald-700' },
+  'On The Way': { next: 'Arrived', icon: <House className="w-3.5 h-3.5" />, label: t('provider.requests.flowMarkArrived'), color: 'bg-amber-500 text-white hover:bg-amber-600' },
+  Arrived: { next: 'Completed', icon: <CheckCircle className="w-3.5 h-3.5" />, label: t('provider.requests.flowCompleteVisit'), color: 'bg-emerald-600 text-white hover:bg-emerald-700' },
 });
 
 const getStatusBadge = (status, translateStatus) => {
@@ -112,6 +114,8 @@ const ProviderRequests = () => {
   const [updatingVisitId, setUpdatingVisitId] = useState(null);
   const [extendingVisitId, setExtendingVisitId] = useState(null);
   const [arrivalOverride, setArrivalOverride] = useState(null);
+  const [completingVisit, setCompletingVisit] = useState(null);
+  const completeTriggerRef = useRef(null);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 6;
   const { user } = useAuth();
@@ -251,7 +255,7 @@ const ProviderRequests = () => {
         .select('id');
 
       if (error) {
-        if (error.code === '23P01' || error.code === '23505') {
+        if (isSlotConflictError(error) || error.code === '23505') {
           toast.error(t('provider.requests.slotConflict'));
           fetchAll();
           return;
@@ -271,7 +275,13 @@ const ProviderRequests = () => {
       fetchAll();
     } catch (err) {
       console.error('Error updating request:', err);
-      toast.error(t('provider.requests.updateRequestFailed'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'booking',
+          fallbackKey: 'provider.requests.updateRequestFailed',
+        })
+      );
     } finally {
       setActionStates(prev => {
         const next = { ...prev };
@@ -282,9 +292,25 @@ const ProviderRequests = () => {
   };
 
   // Progression: Accepted -> On The Way -> Arrived -> Completed
-  const handleAdvanceVisit = async (visitId, nextStatus, fromStatus) => {
+  const handleAdvanceVisit = async (visitId, nextStatus, fromStatus, triggerEl = null) => {
     if (!isVerifiedProvider) {
       toast.error(t('provider.verification.actionLockedToast'));
+      return;
+    }
+    if (nextStatus === 'Completed') {
+      const targetReq = requests.find(r => r.id === visitId);
+      if (!targetReq) return;
+      completeTriggerRef.current = triggerEl;
+      setCompletingVisit({
+        id: targetReq.id,
+        patientId: targetReq.patientId,
+        patientName: targetReq.patient || t('provider.requests.unknownPatient'),
+        patientAvatar: targetReq.avatarUrl,
+        service: targetReq.service,
+        rawDate: targetReq.rawDate,
+        timeLabel: targetReq.time,
+        status: fromStatus,
+      });
       return;
     }
     setUpdatingVisitId(visitId);
@@ -316,7 +342,7 @@ const ProviderRequests = () => {
         .select('id');
 
       if (error) {
-        if (error.code === '23P01' || error.code === '23505') {
+        if (isSlotConflictError(error) || error.code === '23505') {
           toast.error(t('provider.requests.slotConflict'));
           fetchAll();
           return;
@@ -332,7 +358,13 @@ const ProviderRequests = () => {
       fetchAll();
     } catch (err) {
       console.error('Error advancing visit:', err);
-      toast.error(t('provider.requests.visitStatusUpdateFailed'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'booking',
+          fallbackKey: 'provider.requests.visitStatusUpdateFailed',
+        })
+      );
     } finally {
       setUpdatingVisitId(null);
     }
@@ -353,7 +385,16 @@ const ProviderRequests = () => {
 
       if (error) throw error;
       if (!data?.ok) {
-        toast.error(data?.message || t('provider.requests.extendFailed'));
+        toast.error(
+          getFriendlyErrorMessage(
+            data?.error ? { code: data.error, message: data?.message } : data?.message,
+            {
+              lang: language,
+              context: 'booking',
+              fallbackKey: 'provider.requests.extendFailed',
+            }
+          )
+        );
         return;
       }
 
@@ -361,7 +402,13 @@ const ProviderRequests = () => {
       fetchAll();
     } catch (err) {
       console.error('Error extending visit duration:', err);
-      toast.error(err.message || t('provider.requests.extendError'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'booking',
+          fallbackKey: 'provider.requests.extendError',
+        })
+      );
     } finally {
       setExtendingVisitId(null);
     }
@@ -383,7 +430,13 @@ const ProviderRequests = () => {
     } catch (err) {
       console.error('Error recording arrival override:', err);
       setArrivalOverride(null);
-      toast.error(err?.message || t('provider.requests.markArrivedFailed'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'tracking',
+          fallbackKey: 'provider.requests.markArrivedFailed',
+        })
+      );
     } finally {
       setUpdatingVisitId(null);
     }
@@ -849,7 +902,7 @@ const ProviderRequests = () => {
                             type="button"
                             disabled={updatingVisitId === req.id || !isVerifiedProvider}
                             title={!isVerifiedProvider ? t('provider.verification.lockedActionLabel') : undefined}
-                            onClick={() => handleAdvanceVisit(req.id, STATUS_FLOW[req.status].next, req.status)}
+                            onClick={(e) => handleAdvanceVisit(req.id, STATUS_FLOW[req.status].next, req.status, e.currentTarget)}
                             className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm ${
                               !isVerifiedProvider ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer active:scale-95'
                             } ${
@@ -941,6 +994,14 @@ const ProviderRequests = () => {
         )}
 
       </div>
+
+      <CompleteVisitNotesModal
+        isOpen={Boolean(completingVisit)}
+        onClose={() => setCompletingVisit(null)}
+        visit={completingVisit}
+        triggerRef={completeTriggerRef}
+        onCompleted={() => fetchAll()}
+      />
 
       <ArrivalOverrideDialog
         open={Boolean(arrivalOverride)}

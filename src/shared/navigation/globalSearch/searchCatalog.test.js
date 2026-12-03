@@ -110,9 +110,20 @@ describe('searchCatalog', () => {
     });
     expect(settings.map((s) => s.to)).toEqual([
       '/provider/settings?tab=appearance',
-      '/provider/settings?tab=personalization',
       '/provider/settings?tab=notifications',
-      '/provider/settings?tab=privacy',
+    ]);
+
+    const patientSettings = buildStaticCatalog({
+      role: 'patient',
+      links: [],
+      t: mockT,
+      dark: false,
+      language: 'en',
+    }).settings;
+    expect(patientSettings.map((s) => s.to)).toEqual([
+      '/patient/settings?tab=appearance',
+      '/patient/settings?tab=personalization',
+      '/patient/settings?tab=notifications',
     ]);
 
     const hits = filterCatalogItems(settings, 'push');

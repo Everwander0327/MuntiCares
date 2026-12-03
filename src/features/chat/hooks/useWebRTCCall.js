@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { translate } from '@/i18n';
 import { logCallEvent } from '../lib/callEvents';
 import { isCallActive, stopStreamTracks } from '../lib/callLifecycle';
 
@@ -285,7 +286,9 @@ async function getMedia(type, facing = 'user') {
   }
 }
 
-export default function useWebRTCCall({ selfId, peerId }) {
+export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const [callStatus, setCallStatusState] = useState('idle'); // idle | connecting | connected | ended
   const [callType, setCallType] = useState('video');
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
@@ -481,11 +484,11 @@ export default function useWebRTCCall({ selfId, peerId }) {
         iceRestartTriedRef.current = true;
         log('ice_restart', { why: 'disconnected_timeout' });
         try { pc.restartIce(); } catch { /* browser without restartIce */ }
-        setError('Connection unstable — reconnecting…');
+        setError(translate(languageRef.current, 'errors.calls.connectionUnstable'));
         watchDisconnected(pc);
         return;
       }
-      finishCall({ notify: true, reason: 'Connection lost. Please call again.' });
+      finishCall({ notify: true, reason: translate(languageRef.current, 'errors.calls.connectionLost') });
     }, 8000);
   }, [finishCall, log]);
 
@@ -591,7 +594,7 @@ export default function useWebRTCCall({ selfId, peerId }) {
           try { pc.restartIce(); } catch { /* browser without restartIce */ }
           return;
         }
-        finishCall({ notify: true, reason: 'Connection failed. The network may be blocking peer-to-peer calls.' });
+        finishCall({ notify: true, reason: translate(languageRef.current, 'errors.calls.connectionFailed') });
       }
     };
     pc.onconnectionstatechange = onState;
@@ -622,7 +625,7 @@ export default function useWebRTCCall({ selfId, peerId }) {
       } catch (err) {
         console.warn('[webrtc] callee has no usable mic/camera, joining receive-only', err);
         log('media_unavailable_receive_only', { message: err?.name || err?.message || String(err) }, msg.callId);
-        setError('Microphone/camera unavailable — you can listen but the other side cannot hear you.');
+        setError(translate(languageRef.current, 'errors.calls.mediaReceiveOnly'));
       }
       if (pcRef.current !== pc || callIdRef.current !== msg.callId) {
         media?.stream.getTracks().forEach((t) => t.stop());
@@ -662,7 +665,7 @@ export default function useWebRTCCall({ selfId, peerId }) {
     } catch (err) {
       console.error('[webrtc] failed to answer offer', err);
       log('answer_failed', { message: err?.message || String(err) }, msg.callId);
-      finishCall({ notify: true, reason: 'Could not connect the call. Please try again.' });
+      finishCall({ notify: true, reason: translate(languageRef.current, 'errors.calls.connectRetry') });
     }
   }, [attachMedia, createPeerConnection, finishCall, flushCandidates, log, send]);
 

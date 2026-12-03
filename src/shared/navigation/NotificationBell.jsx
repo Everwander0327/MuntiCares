@@ -1,4 +1,3 @@
-import WebPushControl from './WebPushControl';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -634,7 +633,7 @@ const NotificationBell = () => {
             key="notification-dropdown-panel"
             role="dialog"
             aria-label={t('notif.header')}
-            className="fixed neu-flat rounded-3xl overflow-hidden transform-gpu will-change-transform shadow-card bg-surface-shell dark:bg-surface-dark border border-surface-border/80 dark:border-white/10"
+            className="fixed neu-flat rounded-3xl overflow-hidden transform-gpu will-change-transform border border-white/60 dark:border-white/10"
             style={{ 
               top: panelPos.top, 
               right: panelPos.right, 
@@ -648,15 +647,15 @@ const NotificationBell = () => {
             exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.98 }}
             transition={{ duration: prefersReducedMotion ? 0.01 : 0.18, ease: [0.32, 0.72, 0, 1] }}
           >
-            <div ref={panelRef} className="w-full h-full flex flex-col bg-surface-shell dark:bg-surface-dark">
+            <div ref={panelRef} className="w-full h-full flex flex-col">
               {/* Header */}
-              <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-surface-border/70 dark:border-white/10 shrink-0">
+              <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-200/70 dark:border-white/10 shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
-                  <h2 className="font-display font-bold text-base text-txt-primary dark:text-txt-darkPrimary tracking-tight truncate">
+                  <h2 className="font-display font-extrabold text-base text-txt-primary dark:text-txt-darkPrimary tracking-tight truncate">
                     {t('notif.header')}
                   </h2>
                   {unreadCount > 0 && (
-                    <span className="whitespace-nowrap shrink-0 px-2 py-0.5 rounded-full text-2xs font-bold uppercase tracking-wider bg-primary/10 dark:bg-primary/20 text-link">
+                    <span className="neu-inset whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-full text-2xs font-bold uppercase tracking-wider text-link">
                       {t('notif.newCount', { count: unreadCount })}
                     </span>
                   )}
@@ -668,7 +667,7 @@ const NotificationBell = () => {
                       setIsOpen(false);
                       window.dispatchEvent(new Event('munticares-open-weekly-updates'));
                     }}
-                    className="whitespace-nowrap shrink-0 px-3 h-8 rounded-xl text-xs font-bold text-link bg-primary/10 hover:bg-primary/15 dark:bg-primary/15 dark:hover:bg-primary/25 transition-colors cursor-pointer active:scale-95"
+                    className="neu-btn whitespace-nowrap shrink-0 px-3.5 h-8 rounded-xl text-xs font-bold text-link transition-all cursor-pointer active:scale-95"
                     title={t('notif.updatesTitle')}
                   >
                     {t('notif.updatesBtn')}
@@ -677,11 +676,11 @@ const NotificationBell = () => {
               </div>
 
               {/* Segmented Filter Track */}
-              <div className="px-3 sm:px-4 py-2.5 border-b border-surface-border/70 dark:border-white/10 bg-surface-subtle/45 dark:bg-surface-darkAlt/40 shrink-0">
+              <div className="px-3.5 sm:px-4 pt-3 pb-1 shrink-0">
                 <div
                   role="tablist"
                   aria-label={t('notif.header')}
-                  className="p-1 rounded-2xl bg-surface-subtle dark:bg-surface-darkAlt/70 border border-surface-border/70 dark:border-white/10 flex items-center gap-1"
+                  className="neu-inset p-1.5 rounded-2xl flex items-center gap-1"
                 >
                   <button
                     type="button"
@@ -690,7 +689,7 @@ const NotificationBell = () => {
                     onClick={() => setFilterTab('all')}
                     className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs whitespace-nowrap transition-all text-center cursor-pointer ${
                       filterTab === 'all'
-                        ? 'bg-surface dark:bg-surface-dark text-link shadow-soft font-bold'
+                        ? 'neu-flat-sm text-link font-extrabold'
                         : 'text-tertiary font-semibold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
                     }`}
                   >
@@ -703,7 +702,7 @@ const NotificationBell = () => {
                     onClick={() => setFilterTab('unread')}
                     className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs whitespace-nowrap transition-all text-center cursor-pointer ${
                       filterTab === 'unread'
-                        ? 'bg-surface dark:bg-surface-dark text-link shadow-soft font-bold'
+                        ? 'neu-flat-sm text-link font-extrabold'
                         : 'text-tertiary font-semibold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
                     }`}
                   >
@@ -716,7 +715,7 @@ const NotificationBell = () => {
                     onClick={() => setFilterTab('bookings')}
                     className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs whitespace-nowrap transition-all text-center cursor-pointer ${
                       filterTab === 'bookings'
-                        ? 'bg-surface dark:bg-surface-dark text-link shadow-soft font-bold'
+                        ? 'neu-flat-sm text-link font-extrabold'
                         : 'text-tertiary font-semibold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
                     }`}
                   >
@@ -725,10 +724,9 @@ const NotificationBell = () => {
                 </div>
               </div>
 
-              <WebPushControl />
               {/* Notification List */}
               <div 
-                className="max-h-[21.875rem] sm:max-h-[23.75rem] overflow-y-auto overscroll-contain p-3 space-y-2.5"
+                className="max-h-[21.875rem] sm:max-h-[23.75rem] overflow-y-auto overscroll-contain p-3.5 sm:p-4 space-y-3"
                 style={{ 
                   WebkitOverflowScrolling: 'touch',
                   touchAction: 'pan-y'
@@ -759,10 +757,10 @@ const NotificationBell = () => {
                               dismissNotification({ stopPropagation: () => {} }, notif.id);
                             }
                           }}
-                          className={`relative rounded-2xl border transition-colors group ${
+                          className={`relative rounded-2xl transition-all group ${
                             isUnread 
-                              ? 'bg-surface dark:bg-surface-darkAlt border-primary/20 dark:border-primary-400/20 shadow-soft' 
-                              : 'bg-surface-subtle/60 dark:bg-surface-dark/70 border-surface-border/70 dark:border-white/10 opacity-85 hover:opacity-100'
+                              ? 'neu-flat-sm ring-1 ring-primary/20 dark:ring-primary-400/25' 
+                              : 'neu-inset opacity-90 hover:opacity-100'
                           }`}
                         >
                           <button
@@ -770,7 +768,7 @@ const NotificationBell = () => {
                             onClick={() => handleNotifClick(notif)}
                             className="w-full text-left p-3.5 pr-11 flex items-start gap-3 rounded-2xl cursor-pointer active:scale-[0.99] transition-transform"
                           >
-                            <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${toneClass}`} aria-hidden="true">
+                            <div className={`w-9 h-9 rounded-xl neu-flat-sm flex items-center justify-center shrink-0 mt-0.5 ${toneClass}`} aria-hidden="true">
                               {getNotifIcon(notif.type)}
                             </div>
                             <div className="flex-1 min-w-0">
@@ -804,7 +802,7 @@ const NotificationBell = () => {
                             type="button"
                             onClick={(e) => dismissNotification(e, notif.id)}
                             aria-label={t('notif.dismissTitle')}
-                            className="absolute top-3 right-2.5 w-7 h-7 rounded-lg flex items-center justify-center text-tertiary opacity-60 hover:opacity-100 focus-visible:opacity-100 hover:bg-surface-subtle dark:hover:bg-white/10 hover:text-txt-primary dark:hover:text-white transition-all cursor-pointer"
+                            className="absolute top-3 right-2.5 w-7 h-7 rounded-xl flex items-center justify-center text-tertiary opacity-70 hover:opacity-100 focus-visible:opacity-100 hover:bg-slate-200/70 dark:hover:bg-white/10 hover:text-txt-primary dark:hover:text-white transition-all cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
@@ -819,7 +817,7 @@ const NotificationBell = () => {
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
                   >
-                    <div className="w-11 h-11 rounded-2xl bg-success-soft dark:bg-success-darkSoft flex items-center justify-center mx-auto mb-2.5 text-success dark:text-success-dark">
+                    <div className="w-11 h-11 rounded-2xl neu-flat-sm bg-success-soft dark:bg-success-darkSoft flex items-center justify-center mx-auto mb-2.5 text-success dark:text-success-dark">
                       <CheckCircle className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <p className="text-sm text-txt-primary dark:text-txt-darkPrimary font-bold">{t('notif.emptyTitle')}</p>
@@ -830,7 +828,7 @@ const NotificationBell = () => {
 
               {/* Footer */}
               {notifications.length > 0 && (
-                <div className="px-4 sm:px-5 py-2.5 border-t border-surface-border/70 dark:border-white/10 flex items-center justify-between gap-2 text-xs font-medium bg-surface-shell dark:bg-surface-dark shrink-0">
+                <div className="px-4 sm:px-5 py-3 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 text-xs font-medium shrink-0">
                   <span className="text-tertiary truncate">
                     {notifications.length === 1
                       ? t('notif.footerCountOne', { shown: filteredNotifications.length, total: notifications.length })

@@ -35,13 +35,18 @@ describe('atomic booking client', () => {
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(from).not.toHaveBeenCalled();
   });
-  it('turns a database slot overlap into a patient-friendly message', async () => {
+  it('turns a database slot overlap into a patient-friendly message and preserves error code', async () => {
     rpc.mockResolvedValue({ data: null, error: { code: '23P01', message: 'exclusion constraint violation' } });
-    await expect(bookVisitWithConsent(input)).rejects.toThrow('This time slot was just taken. Please choose another time.');
+    await expect(bookVisitWithConsent(input)).rejects.toMatchObject({
+      code: '23P01',
+      message: 'That time slot was just booked by someone else. Please pick another time.',
+    });
   });
   it.each([null, '', undefined])('rejects a successful response without a request ID (%s)', async data => {
     rpc.mockResolvedValue({ data, error: null });
-    await expect(bookVisitWithConsent(input)).rejects.toThrow('Booking did not return a request ID');
+    await expect(bookVisitWithConsent(input)).rejects.toThrow(
+      'Booking could not be confirmed right now. Please refresh My Requests to verify.'
+    );
     expect(from).not.toHaveBeenCalled();
   });
   it('sends explicit nulls for optional notes and destination address', async () => {

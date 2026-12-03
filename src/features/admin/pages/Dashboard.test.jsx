@@ -277,12 +277,13 @@ describe('AdminDashboard (Direction 3 Bento)', () => {
     expect(await screen.findByText('Last 30 Days Overview')).toBeInTheDocument();
   });
 
-  it('renders an explicit error state with retry action when analytics queries fail', async () => {
+  it('renders an explicit friendly error state with retry action when analytics queries fail', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     mockState.shouldFail = true;
     renderDashboard();
 
-    expect(await screen.findByText('Database unavailable')).toBeInTheDocument();
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    expect(screen.queryByText('Database unavailable')).not.toBeInTheDocument();
     mockState.shouldFail = false;
 
     fireEvent.click(screen.getByRole('button', { name: /Retry/i }));

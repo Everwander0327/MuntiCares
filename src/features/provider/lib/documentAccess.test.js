@@ -19,16 +19,27 @@ describe('audited provider document links', () => {
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 
-  it('propagates endpoint failures and rejects missing links', async () => {
+  it('maps endpoint failures, payload errors, and missing links to user-friendly messages', async () => {
     invoke.mockResolvedValueOnce({ error: new Error('audit unavailable') });
-    await expect(getAuditedDocumentUrl('patient', 'path')).rejects.toThrow('audit unavailable');
+    await expect(getAuditedDocumentUrl('patient', 'path')).rejects.toThrow(
+      'Could not open the document right now. Please try again.'
+    );
+
+    invoke.mockResolvedValueOnce({ data: { error: 'Document access denied' } });
+    await expect(getAuditedDocumentUrl('patient', 'path')).rejects.toThrow(
+      "You don't have active patient permission to view this document."
+    );
 
     invoke.mockResolvedValueOnce({ data: {} });
-    await expect(getAuditedDocumentUrl('patient', 'path')).rejects.toThrow('Document link unavailable');
+    await expect(getAuditedDocumentUrl('patient', 'path')).rejects.toThrow(
+      'Could not open the document right now. Please try again.'
+    );
   });
 
   it('rejects missing inputs before requesting a link', async () => {
-    await expect(getAuditedDocumentUrl('', 'path')).rejects.toThrow('Missing document details');
+    await expect(getAuditedDocumentUrl('', 'path')).rejects.toThrow(
+      'This document link appears invalid or unavailable.'
+    );
     expect(invoke).not.toHaveBeenCalled();
   });
 });

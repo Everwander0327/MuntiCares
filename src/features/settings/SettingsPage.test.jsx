@@ -1,22 +1,34 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { LanguageProvider } from '@/contexts/LanguageContext';
 import ProfilePopover from '@/shared/navigation/ProfilePopover';
 import SettingsPage from './SettingsPage';
 
+const authMock = vi.hoisted(() => ({
+  user: {
+    id: 'patient-1',
+    email: 'juan@munticares.ph',
+    full_name: 'Juan Dela Cruz',
+    role: 'patient',
+  },
+}));
+
+const matchingServiceMock = vi.hoisted(() => ({
+  getProviderOnlineStatus: vi.fn(),
+  setProviderOnline: vi.fn(),
+  heartbeatProviderPresence: vi.fn(),
+}));
+
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
-    user: {
-      id: 'patient-1',
-      email: 'juan@munticares.ph',
-      full_name: 'Juan Dela Cruz',
-      role: 'patient',
-    },
+    user: authMock.user,
     logout: vi.fn(),
   }),
 }));
+
+vi.mock('@/features/matching/services/matchingService', () => matchingServiceMock);
 
 vi.mock('@/layouts/DashboardLayout', () => ({
   default: ({ children }) => <div data-testid="dashboard-layout">{children}</div>,
@@ -62,8 +74,92 @@ describe('ProfilePopover', () => {
       '/patient/settings?tab=personalization'
     );
 
+    expect(screen.queryByTestId('provider-online-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /privacy & terms/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /help & data/i })).not.toBeInTheDocument();
+
+    const patientToggle = screen.getByTestId('patient-online-toggle');
+    expect(patientToggle).toHaveTextContent(/^online$/i);
+    fireEvent.click(patientToggle);
+    fireEvent.click(screen.getByTestId('patient-status-option-offline'));
+    expect(patientToggle).toHaveTextContent(/^offline$/i);
+
     fireEvent.click(screen.getByRole('menuitem', { name: /sign out/i }));
     expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders and toggles provider online status inside the profile popover for providers', async () => {
+    const originalUser = authMock.user;
+    authMock.user = {
+      id: 'prov-1',
+      email: 'johnlawrence@munticares.ph',
+      full_name: 'John Lawrence',
+      role: 'provider',
+    };
+    matchingServiceMock.getProviderOnlineStatus.mockResolvedValue({
+      is_online: false,
+      is_approved: true,
+      professional_id_status: 'verified',
+      auto_offlined_at: null,
+      auto_offline_reason: null,
+    });
+    matchingServiceMock.setProviderOnline.mockResolvedValue({
+      ok: true,
+      is_online: true,
+      has_push_subscription: true,
+    });
+
+    try {
+      render(
+        <MemoryRouter>
+          <ThemeProvider>
+            <LanguageProvider>
+              <ProfilePopover
+                user={{
+                  name: 'John Lawrence',
+                  email: 'johnlawrence@munticares.ph',
+                  initials: 'JL',
+                  badge: 'Provider',
+                  avatar_url: '',
+                }}
+                currentRole="provider"
+                onLogout={vi.fn()}
+              />
+            </LanguageProvider>
+          </ThemeProvider>
+        </MemoryRouter>
+      );
+
+      // Presence sync runs even before opening the popover
+      await waitFor(() => {
+        expect(matchingServiceMock.getProviderOnlineStatus).toHaveBeenCalledWith('prov-1');
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /open profile and settings menu/i }));
+
+      expect(screen.queryByRole('menuitem', { name: /personalization/i })).not.toBeInTheDocument();
+
+      const statusTrigger = await screen.findByTestId('provider-online-toggle');
+      await waitFor(() => expect(statusTrigger).not.toBeDisabled());
+      expect(statusTrigger).toHaveTextContent(/^offline$/i);
+      expect(statusTrigger).toHaveAttribute('aria-expanded', 'false');
+
+      // Expand MS Teams-style presence picker and choose Online
+      fireEvent.click(statusTrigger);
+      expect(statusTrigger).toHaveAttribute('aria-expanded', 'true');
+      const onlineOption = await screen.findByTestId('provider-status-option-online');
+      expect(onlineOption).toHaveAttribute('aria-selected', 'false');
+      expect(screen.getByTestId('provider-status-option-offline')).toHaveAttribute('aria-selected', 'true');
+
+      fireEvent.click(onlineOption);
+      await waitFor(() => {
+        expect(matchingServiceMock.setProviderOnline).toHaveBeenCalledWith(true, { tabOpen: true });
+        expect(statusTrigger).toHaveTextContent(/^online$/i);
+        expect(statusTrigger).toHaveAttribute('aria-expanded', 'false');
+      });
+    } finally {
+      authMock.user = originalUser;
+    }
   });
 });
 
@@ -131,6 +227,49 @@ describe('SettingsPage', () => {
     const consent = screen.getByTestId('patient-consent');
     expect(consent).toBeInTheDocument();
     expect(consent).toHaveAttribute('data-embedded', 'true');
+    expect(screen.queryByRole('button', { name: /data & privacy/i })).not.toBeInTheDocument();
+  });
+
+  it('hides Personalization & Consent and Data & Privacy sections for providers', () => {
+    const originalUser = authMock.user;
+    authMock.user = {
+      id: 'prov-1',
+      email: 'johnlawrence@munticares.ph',
+      full_name: 'John Lawrence',
+      role: 'provider',
+    };
+
+    try {
+      render(
+        <MemoryRouter initialEntries={['/provider/settings?tab=personalization']}>
+          <ThemeProvider>
+            <Routes>
+              <Route path="/provider/settings" element={<SettingsPage />} />
+            </Routes>
+          </ThemeProvider>
+        </MemoryRouter>
+      );
+
+      expect(screen.queryByRole('button', { name: /personalization/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /data & privacy/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /general & appearance/i })).toBeInTheDocument();
+    } finally {
+      authMock.user = originalUser;
+    }
+  });
+
+  it('renders Browser Push Notifications inside the Notifications & Audio section', () => {
+    render(
+      <MemoryRouter initialEntries={['/patient/settings?tab=notifications']}>
+        <ThemeProvider>
+          <Routes>
+            <Route path="/patient/settings" element={<SettingsPage />} />
+          </Routes>
+        </ThemeProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('heading', { name: /browser push notifications/i })).toBeInTheDocument();
   });
 
   it('defaults mobile viewports to Compact (0.9) and allows switching and resetting all 4 Display Size presets', () => {

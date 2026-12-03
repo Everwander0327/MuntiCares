@@ -16,6 +16,8 @@ import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { translate } from '@/i18n';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import { supabase } from '@/lib/supabase';
 import {
   TRACKING_STATUS,
@@ -34,6 +36,16 @@ import TrackingMap from './TrackingMap';
 import { getProviderStatus, formatAccuracy, formatFreshness } from './trackingStatus';
 
 const STALE_AFTER_S = TRACKING_STALE_MS / 1000;
+
+function resolveTrackingAlert(error, lang, context, fallbackKey) {
+  if (error?.code === 'GEO_UNSUPPORTED') {
+    return translate(lang, 'errors.tracking.geoUnsupported');
+  }
+  if (error?.code === 'HTTPS_REQUIRED') {
+    return translate(lang, 'errors.tracking.httpsRequired');
+  }
+  return getFriendlyErrorMessage(error, { lang, context, fallbackKey });
+}
 
 /**
  * Global, always-mounted for providers. Automatically starts sharing GPS
@@ -81,6 +93,8 @@ export default function ProviderTrackingManager() {
 
 function ActiveRoute({ visit, providerName, providerAvatar, onArrived }) {
   const { language, t, translateService } = useLanguage();
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const tRef = useRef(t);
   tRef.current = t;
   const [fix, setFix] = useState(null);
@@ -182,8 +196,14 @@ function ActiveRoute({ visit, providerName, providerAvatar, onArrived }) {
             setFix(f);
             if (!f.degraded) setGpsError(null);
           },
-          onGpsError: (e) => setGpsError(e.message),
-          onError: (e) => setSyncError(e.message),
+          onGpsError: (e) =>
+            setGpsError(
+              resolveTrackingAlert(e, languageRef.current, 'location', 'errors.tracking.locationFailed')
+            ),
+          onError: (e) =>
+            setSyncError(
+              resolveTrackingAlert(e, languageRef.current, 'tracking', 'errors.tracking.reconnecting')
+            ),
           onSession: (s) => {
             setSyncError(null);
             if (s.destination) {
@@ -202,7 +222,11 @@ function ActiveRoute({ visit, providerName, providerAvatar, onArrived }) {
         });
         if (cancelled) session.current?.stop();
       } catch (err) {
-        if (!cancelled) setSyncError(err?.message || tRef.current('tracking.provider.unableStart'));
+        if (!cancelled) {
+          setSyncError(
+            resolveTrackingAlert(err, languageRef.current, 'tracking', 'tracking.provider.unableStart')
+          );
+        }
       }
     })();
 
@@ -265,7 +289,13 @@ function ActiveRoute({ visit, providerName, providerAvatar, onArrived }) {
         toast.error(formatArrivalFailure(res, language));
       }
     } catch (err) {
-      toast.error(err?.message || t('tracking.provider.failedArrived'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'tracking',
+          fallbackKey: 'errors.tracking.arrivalFailed',
+        })
+      );
     } finally {
       setArriving(false);
     }

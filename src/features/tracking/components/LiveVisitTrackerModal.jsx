@@ -25,6 +25,7 @@ import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useFocusTrap from '@/hooks/useFocusTrap';
 import useMediaQuery from '@/hooks/useMediaQuery';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import { getTrackingStatus, formatAccuracy, formatFreshness } from './trackingStatus';
 
 const STALE_AFTER_S = 45;
@@ -36,6 +37,8 @@ const SESSION_STALE_AFTER_S = 90;
  */
 export default function LiveVisitTrackerModal({ isOpen, onClose, request }) {
   const { language, t, formatTime, translateService } = useLanguage();
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const tRef = useRef(t);
   tRef.current = t;
   const [provider, setProvider] = useState(null);
@@ -181,7 +184,15 @@ export default function LiveVisitTrackerModal({ isOpen, onClose, request }) {
         }
       },
       onError: (err) => {
-        if (alive) setConnectionError(err?.message || tRef.current('tracking.patient.reconnecting'));
+        if (alive) {
+          setConnectionError(
+            getFriendlyErrorMessage(err, {
+              lang: languageRef.current,
+              context: 'tracking',
+              fallbackKey: 'tracking.patient.reconnecting',
+            })
+          );
+        }
       },
     });
 

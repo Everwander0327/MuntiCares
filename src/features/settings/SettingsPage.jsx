@@ -9,11 +9,8 @@ import {
   ShieldCheck,
   SpeakerHigh,
   SpeakerSlash,
-  FileCode,
   ArrowSquareOut,
   Check,
-  Sparkle,
-  CalendarDots,
   UserCheck,
   Warning,
   Globe,
@@ -28,6 +25,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { isSoundEnabled, setSoundEnabled, playToastSound } from '@/lib/audio';
 import PatientConsent from '@/features/patient/pages/Consent';
+import WebPushControl from '@/shared/navigation/WebPushControl';
 
 const COOKIE_STORAGE_KEY = 'mc_cookie_consent';
 
@@ -118,8 +116,6 @@ const SettingsPage = () => {
     colorTheme,
     setColorTheme,
     colorThemes,
-    reducedMotion,
-    setReducedMotion,
     uiScalePreset,
     resolvedUiScalePreset,
     isMobileViewport,
@@ -135,13 +131,17 @@ const SettingsPage = () => {
 
   const sections = useMemo(
     () =>
-      SECTION_DEFS.map((sec) => ({
+      SECTION_DEFS.filter((sec) => {
+        if (sec.id === 'personalization' && currentRole === 'provider') return false;
+        if (sec.id === 'privacy' && (currentRole === 'provider' || currentRole === 'patient')) return false;
+        return true;
+      }).map((sec) => ({
         ...sec,
         label: t(sec.labelKey),
         shortLabel: t(sec.shortKey),
         keywords: t(sec.keywordsKey),
       })),
-    [t]
+    [t, currentRole]
   );
 
   const tabParam = searchParams.get('tab');
@@ -171,20 +171,6 @@ const SettingsPage = () => {
       return false;
     }
   });
-
-  // Browser notification permission
-  const [notifPermission, setNotifPermission] = useState(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      return window.Notification.permission;
-    }
-    return 'unsupported';
-  });
-
-  useEffect(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      setNotifPermission(window.Notification.permission);
-    }
-  }, [activeSection]);
 
   const filteredSections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -240,26 +226,7 @@ const SettingsPage = () => {
     );
   };
 
-  const handleRequestNotifications = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      toast.error(t('settings.notifications.unsupportedToast'));
-      return;
-    }
-    try {
-      const result = await window.Notification.requestPermission();
-      setNotifPermission(result);
-      if (result === 'granted') {
-        toast.success(t('settings.notifications.enabledToast'));
-      } else if (result === 'denied') {
-        toast.error(t('settings.notifications.blockedToast'));
-      }
-    } catch {
-      toast.error(t('settings.notifications.errorToast'));
-    }
-  };
-
   const currentSectionMeta = sections.find((s) => s.id === activeSection) || sections[0];
-  const notifPermLabel = t(`settings.notifications.perm.${notifPermission}`, notifPermission);
 
   return (
     <DashboardLayout role={currentRole}>
@@ -468,7 +435,7 @@ const SettingsPage = () => {
                 >
                   <div className="w-full space-y-3">
                     <div
-                      className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 gap-2.5 w-full"
+                      className="flex flex-wrap gap-2.5 w-full"
                       role="group"
                       aria-label={t('settings.appearance.paletteGroupAria')}
                     >
@@ -485,53 +452,42 @@ const SettingsPage = () => {
                                 t('settings.appearance.paletteToast', { label: palette.label })
                               );
                             }}
+                            aria-label={palette.label}
                             aria-pressed={isSelected}
-                            className={`text-left p-3 rounded-2xl transition-all cursor-pointer min-h-[2.75rem] flex flex-col justify-between gap-2.5 ${
+                            title={palette.label}
+                            className={`relative w-[4.5rem] h-[4.5rem] rounded-2xl flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
                               isSelected
                                 ? 'neu-flat ring-2 ring-primary'
-                                : 'neu-inset opacity-85 hover:opacity-100'
+                                : 'neu-inset opacity-90 hover:opacity-100 hover:scale-[1.03]'
                             }`}
                           >
-                            <div
-                              className="w-full h-11 rounded-xl border p-2 flex items-center justify-between gap-2"
-                              style={{
-                                backgroundColor: swatch.page,
-                                borderColor: swatch.border,
-                              }}
+                            <span
+                              className="relative w-12 h-12 rounded-full overflow-hidden flex flex-col shrink-0 ring-1 ring-black/10 dark:ring-white/10"
+                              aria-hidden="true"
                             >
-                              <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className="w-full h-1/2"
+                                style={{ backgroundColor: swatch.primary }}
+                              />
+                              <span className="w-full h-1/2 flex">
                                 <span
-                                  className="w-5 h-5 rounded-lg border shrink-0"
-                                  style={{
-                                    backgroundColor: swatch.card,
-                                    borderColor: swatch.border,
-                                  }}
-                                />
-                                <span
-                                  className="w-3.5 h-3.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: swatch.primary }}
-                                />
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  className="w-1/2 h-full"
                                   style={{ backgroundColor: swatch.accent }}
                                 />
-                              </div>
-                              {isSelected && (
-                                <span className="w-4 h-4 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0">
-                                  <Check className="w-2.5 h-2.5" aria-hidden="true" />
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center justify-between gap-1.5 min-w-0">
-                              <span className="font-bold text-xs text-ink dark:text-txt-darkPrimary truncate">
-                                {palette.label}
+                                <span
+                                  className="w-1/2 h-full"
+                                  style={{ backgroundColor: swatch.border }}
+                                />
                               </span>
-                              {palette.id === 'trust-blue' && (
-                                <span className="px-1.5 py-0.5 rounded-md text-2xs font-bold uppercase tracking-wider bg-primary/10 text-link shrink-0">
-                                  {t('settings.appearance.paletteDefaultBadge')}
-                                </span>
-                              )}
-                            </div>
+                            </span>
+                            {isSelected && (
+                              <span
+                                className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-primary text-on-primary flex items-center justify-center ring-2 ring-surface-shell dark:ring-surface-dark shadow-sm"
+                                aria-hidden="true"
+                              >
+                                <Check className="w-3 h-3" weight="bold" />
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -660,33 +616,6 @@ const SettingsPage = () => {
                 </SettingRow>
 
                 <SettingRow
-                  title={t('settings.appearance.motionTitle')}
-                  description={t('settings.appearance.motionDesc')}
-                >
-                  <div className="flex items-center justify-between w-full gap-4">
-                    <div className="flex items-center gap-2.5 text-sm font-medium text-tertiary">
-                      <Sparkle className="w-4 h-4 text-link" />
-                      <span>
-                        {reducedMotion ? t('settings.appearance.motionOn') : t('settings.appearance.motionOff')}
-                      </span>
-                    </div>
-                    <SettingsSwitch
-                      checked={reducedMotion}
-                      onChange={() => {
-                        const next = !reducedMotion;
-                        setReducedMotion(next);
-                        toast.success(
-                          next
-                            ? t('settings.appearance.motionEnabledToast')
-                            : t('settings.appearance.motionRestoredToast')
-                        );
-                      }}
-                      ariaLabel={t('settings.appearance.motionAria')}
-                    />
-                  </div>
-                </SettingRow>
-
-                <SettingRow
                   title={t('settings.appearance.languageTitle')}
                   description={t('settings.appearance.languageDesc')}
                   isLast
@@ -793,28 +722,6 @@ const SettingsPage = () => {
                       <PatientConsent embedded={true} />
                     </div>
                   </>
-                ) : currentRole === 'provider' ? (
-                  <SettingRow
-                    title={t('settings.personalization.providerTitle')}
-                    description={t('settings.personalization.providerDesc')}
-                    isLast
-                  >
-                    <div className="flex flex-wrap gap-3">
-                      <Link
-                        to="/provider/schedule"
-                        className="neu-btn px-4 py-2.5 min-h-[2.75rem] rounded-xl text-xs font-bold text-link inline-flex items-center gap-2"
-                      >
-                        <CalendarDots className="w-4 h-4" />
-                        {t('settings.personalization.manageAvailability')}
-                      </Link>
-                      <Link
-                        to="/provider/patients"
-                        className="neu-btn px-4 py-2.5 min-h-[2.75rem] rounded-xl text-xs font-bold text-ink dark:text-white inline-flex items-center gap-2"
-                      >
-                        {t('settings.personalization.consentedPatients')}
-                      </Link>
-                    </div>
-                  </SettingRow>
                 ) : (
                   <SettingRow
                     title={t('settings.personalization.adminTitle')}
@@ -882,20 +789,7 @@ const SettingsPage = () => {
                   description={t('settings.notifications.permDesc')}
                   isLast
                 >
-                  <div className="flex items-center justify-between w-full gap-4">
-                    <span className="text-sm font-semibold text-ink dark:text-white">
-                      {t('settings.notifications.statusPrefix')} {notifPermLabel}
-                    </span>
-                    {notifPermission === 'default' && (
-                      <button
-                        type="button"
-                        onClick={handleRequestNotifications}
-                        className="neu-btn-primary px-4 py-2.5 min-h-[2.75rem] rounded-xl text-xs font-bold cursor-pointer shrink-0"
-                      >
-                        {t('settings.notifications.enableAlerts')}
-                      </button>
-                    )}
-                  </div>
+                  <WebPushControl />
                 </SettingRow>
               </div>
             )}
@@ -903,21 +797,6 @@ const SettingsPage = () => {
             {/* Section 4: Data & Privacy */}
             {activeSection === 'privacy' && (
               <div role="region" aria-label={t('settings.privacy.ariaRegion')}>
-                {currentRole === 'patient' && (
-                  <SettingRow
-                    title={t('settings.privacy.fhirTitle')}
-                    description={t('settings.privacy.fhirDesc')}
-                  >
-                    <Link
-                      to="/patient/profile"
-                      className="neu-btn px-4 py-2.5 min-h-[2.75rem] rounded-xl text-xs font-bold text-link inline-flex items-center gap-2"
-                    >
-                      <FileCode className="w-4 h-4" />
-                      {t('settings.privacy.openExport')}
-                    </Link>
-                  </SettingRow>
-                )}
-
                 <SettingRow
                   title={t('settings.privacy.ephemeralTitle')}
                   description={t('settings.privacy.ephemeralDesc')}

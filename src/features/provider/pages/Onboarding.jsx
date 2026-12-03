@@ -15,6 +15,7 @@ import { toast } from 'react-hot-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { supabase } from '@/lib/supabase';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import { IMAGES } from '@/lib/images';
 import { Button } from '@/shared/ui/button';
 import { SkeletonText } from '@/shared/ui/skeleton';
@@ -93,7 +94,7 @@ const sanitizeFileName = (name = 'id-document') =>
 
 export default function ProviderOnboarding({ isPreview = false }) {
   const { user, updateUser } = useAuth();
-  const { t, translateService } = useLanguage();
+  const { t, language, translateService } = useLanguage();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const reduceMotion = useReducedMotion();
@@ -484,7 +485,11 @@ export default function ProviderOnboarding({ isPreview = false }) {
       navigate('/provider/dashboard', { replace: true });
     } catch (err) {
       console.error('[provider-onboarding] Submit error:', err);
-      const msg = err?.message || t('provider.profile.profileSaveFailed');
+      const msg = getFriendlyErrorMessage(err, {
+        lang: language,
+        context: 'upload',
+        fallbackKey: 'provider.profile.profileSaveFailed',
+      });
       setSaveError(msg);
       toast.error(msg);
     } finally {

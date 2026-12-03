@@ -24,6 +24,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { fetchConsentGrant } from '../lib/consent';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import toast from 'react-hot-toast';
 import { EmptyState } from '@/shared/ui';
 import { motion } from 'framer-motion';
@@ -41,9 +42,11 @@ const PatientRecordModal = ({
   triggerRef = null 
 }) => {
   const { user } = useAuth();
-  const { t, formatDate, translateService } = useLanguage();
+  const { t, language, formatDate, translateService } = useLanguage();
   const tRef = useRef(t);
   tRef.current = t;
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const fileInputRef = useRef(null);
   const permsRef = useRef(null);
   const [activeTab, setActiveTab] = useState('history');
@@ -148,7 +151,13 @@ const PatientRecordModal = ({
       }
     } catch (error) {
       console.error('Error fetching patient data:', error);
-      toast.error(tRef.current('provider.recordModal.loadRecordsFailed'));
+      toast.error(
+        getFriendlyErrorMessage(error, {
+          lang: languageRef.current,
+          context: 'records',
+          fallbackKey: 'provider.recordModal.loadRecordsFailed',
+        })
+      );
       setHistory(null);
       setDocuments([]);
       setNotes([]);
@@ -284,7 +293,13 @@ const PatientRecordModal = ({
       fetchPatientData(permsRef.current); // refresh
     } catch (error) {
       console.error('Error saving note:', error);
-      toast.error(t('provider.recordModal.noteAddFailed'));
+      toast.error(
+        getFriendlyErrorMessage(error, {
+          lang: language,
+          context: 'upload',
+          fallbackKey: 'provider.recordModal.noteAddFailed',
+        })
+      );
     } finally {
       setSavingNote(false);
     }
@@ -308,7 +323,13 @@ const PatientRecordModal = ({
       setNotesPage(curr => Math.min(curr, maxPage));
     } catch (err) {
       console.error(err);
-      toast.error(t('provider.recordModal.noteDeleteFailed'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'records',
+          fallbackKey: 'provider.recordModal.noteDeleteFailed',
+        })
+      );
     }
   };
 

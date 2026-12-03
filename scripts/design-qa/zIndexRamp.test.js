@@ -70,6 +70,7 @@ describe('C9 — overlays and tracker layers draw from the ramp', () => {
     ['src/shared/components/FhirImportModal.jsx'],
     ['src/features/matching/components/AutoMatchModal.jsx'],
     ['src/features/matching/components/ProviderMatchOfferOverlay.jsx'],
+    ['src/features/provider/components/CompleteVisitNotesModal.jsx'],
   ])('%s stacks on z-overlay without off-ramp z-[N] literals', (rel) => {
     const source = read(rel);
     expect(source).toContain('z-overlay');

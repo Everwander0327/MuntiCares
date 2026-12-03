@@ -50,7 +50,11 @@ describe('ProviderOnlineToggle', () => {
     render(<ProviderOnlineToggle />);
     const toggle = await screen.findByTestId('provider-online-toggle');
     await waitFor(() => expect(toggle).not.toBeDisabled());
+    expect(toggle).not.toHaveAttribute('aria-disabled');
     expect(toggle).toHaveAttribute('aria-checked', 'false');
+    const ruleNote = screen.getByTestId('provider-online-rule-note');
+    expect(toggle).toHaveAttribute('aria-describedby', ruleNote.id);
+    expect(ruleNote).toHaveTextContent('provider.matching.autoOfflineRuleNote');
 
     fireEvent.click(toggle);
     await waitFor(() => {
@@ -71,6 +75,8 @@ describe('ProviderOnlineToggle', () => {
     render(<ProviderOnlineToggle />);
     const toggle = await screen.findByTestId('provider-online-toggle');
     await waitFor(() => expect(toggle).not.toBeDisabled());
+    expect(toggle).toHaveAttribute('aria-disabled', 'true');
+    expect(toggle.className).toContain('border-dashed');
 
     expect(toastMock).toHaveBeenCalledWith(
       'provider.matching.autoOfflineMissedToast',

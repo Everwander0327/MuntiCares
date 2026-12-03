@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { setupAction, verifySignupCode } from '@/lib/accountSetup';
+import { getFriendlyErrorMessage, isSessionExpiredError } from '@/lib/errorMessages';
 import { EnvelopeSimple, CheckCircle, ArrowRight, ShieldCheck, Eye, EyeSlash, Heart, FirstAidKit } from '@phosphor-icons/react';
 import { FormInput, BrandLogo } from '@/shared/ui';
 
 export default function AccountSetup({ signupEmail, onVerified, onBack, embedded = false }) {
   const { user, refreshUser, logout } = useAuth();
+  const { language } = useLanguage();
   const isSignup = Boolean(signupEmail);
   const email = signupEmail || user?.email;
   const [step, setStep] = useState(user?.setup_role_selected === false || isSignup ? 'role' : user?.setup_password_set ? 'code' : 'password');
@@ -21,7 +24,10 @@ export default function AccountSetup({ signupEmail, onVerified, onBack, embedded
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sessionExpired, setSessionExpired] = useState(false);
-  const handleError = (err) => { setError(err.message); if (err.code === 'setup_session_expired') setSessionExpired(true); };
+  const handleError = (err) => {
+    setError(getFriendlyErrorMessage(err, { lang: language, context: 'setup', fallbackKey: 'auth.errors.setupFailed' }));
+    if (err?.code === 'setup_session_expired' || isSessionExpiredError(err)) setSessionExpired(true);
+  };
   const recover = async () => { await supabase.auth.signOut({ scope: 'local' }); window.location.assign('/login'); };
   const [sent, setSent] = useState(isSignup);
   const [cooldown, setCooldown] = useState(isSignup ? 60 : 0);
@@ -36,7 +42,12 @@ export default function AccountSetup({ signupEmail, onVerified, onBack, embedded
     try {
       if (isSignup) {
         const { error: resendError } = await supabase.auth.resend({ type: 'signup', email });
-        if (resendError) throw new Error('Unable to send a code right now. Please wait and retry.');
+        if (resendError) {
+          throw Object.assign(
+            new Error(getFriendlyErrorMessage(resendError, { lang: language, context: 'setup', fallbackKey: 'auth.errors.setupSendCodeFailed' })),
+            { code: resendError.code }
+          );
+        }
       } else await setupAction(supabase,'send');
       setSent(true); setCooldown(60);
     } catch(err) {handleError(err);} finally {setBusy(false);}

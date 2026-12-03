@@ -3,10 +3,13 @@ import { supabase } from '../lib/supabase';
 import { clearPushToken } from '@/lib/pushNotifications';
 import { buildAuthUser } from './authProfile';
 import { buildAuthRedirect } from '@/lib/authRedirect';
+import { getFriendlyErrorMessage, isEmailNotConfirmedError } from '@/lib/errorMessages';
 
 const defaultAuthValue = {
   user: null,
   authInitialized: false,
+  profileError: false,
+  retryProfile: async () => null,
   login: async () => {},
   register: async () => {},
   setPassword: async () => {},
@@ -18,9 +21,27 @@ const AuthContext = createContext(defaultAuthValue);
 
 export const useAuth = () => useContext(AuthContext) || defaultAuthValue;
 
+const safeSignOut = async () => {
+  if (!supabase?.auth?.signOut) return;
+  try {
+    const res = await supabase.auth.signOut();
+    if (res?.error) {
+      await supabase.auth.signOut({ scope: 'local' });
+    }
+  } catch (err) {
+    console.warn('[auth] Error signing out:', err);
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } catch {
+      // Ignore secondary local cleanup failure.
+    }
+  }
+};
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [authInitialized, setAuthInitialized] = useState(false);
+  const [profileError, setProfileError] = useState(false);
   const sessionRef = useRef(null);
 
   const fetchUserProfile = useCallback(async (authUser) => {
@@ -34,13 +55,15 @@ export const AuthProvider = ({ children }) => {
 
       if (error) {
         console.warn('[auth] Failed to fetch user profile:', error.message);
-        // Keep role unknown so ProtectedRoute/AuthPage show a spinner instead of
+        setProfileError(true);
+        // Keep role unknown so ProtectedRoute/AuthPage show a retry/spinner instead of
         // redirecting a provider into the patient dashboard on a transient outage.
         return buildAuthUser(authUser, null, true);
       }
 
       if (profile?.is_banned) {
-        await supabase?.auth?.signOut?.();
+        setProfileError(false);
+        await safeSignOut();
         return null;
       }
 
@@ -48,7 +71,8 @@ export const AuthProvider = ({ children }) => {
       // public.users row. Fail closed: sign out rather than synthesizing a patient.
       if (!profile) {
         console.warn('[auth] No user profile found; signing out.');
-        await supabase?.auth?.signOut?.();
+        setProfileError(false);
+        await safeSignOut();
         return null;
       }
 
@@ -58,9 +82,11 @@ export const AuthProvider = ({ children }) => {
       const { data: setupReady, error: setupError } = await supabase.rpc('account_setup_ready');
       const { data: passwordSet } = await supabase.rpc('account_setup_password_set');
       const { data: roleSelected } = await supabase.rpc('account_role_selected');
+      setProfileError(false);
       return { ...buildAuthUser(authUser, profile), setup_pending: Boolean(setupError) || setupReady !== true, setup_password_set: passwordSet === true, setup_role_selected: roleSelected === true };
     } catch (e) {
       console.warn('[auth] Exception fetching profile:', e);
+      setProfileError(true);
       return buildAuthUser(authUser, null, true);
     }
   }, []);
@@ -105,6 +131,7 @@ export const AuthProvider = ({ children }) => {
             setUser(profile || null);
           }, 0);
         } else {
+          setProfileError(false);
           setUser(null);
           setAuthInitialized(true);
         }
@@ -122,7 +149,7 @@ export const AuthProvider = ({ children }) => {
 
   const login = useCallback(async ({ email, password }) => {
     if (!supabase?.auth?.signInWithPassword) {
-      throw new Error('Supabase Auth is not available');
+      throw new Error(getFriendlyErrorMessage(null, { fallbackKey: 'auth.errors.serviceUnavailable' }));
     }
 
     const normalizedEmail = email.trim().toLowerCase();
@@ -132,18 +159,13 @@ export const AuthProvider = ({ children }) => {
     });
 
     if (error) {
-      if (error.message.includes('Invalid login credentials')) {
-        throw new Error('Invalid email or password');
-      }
-      if (error.message.toLowerCase().includes('email not confirmed')) {
-        throw new Error('Confirm your email address first — open the link we sent to your inbox.');
-      }
-      throw new Error(error.message);
+      const code = isEmailNotConfirmedError(error) ? 'email_not_confirmed' : error.code;
+      throw Object.assign(new Error(getFriendlyErrorMessage(error, { context: 'login' })), { code });
     }
 
     const profile = await fetchUserProfile(data.user);
     if (!profile) {
-      throw new Error('This account is no longer available.');
+      throw new Error(getFriendlyErrorMessage(null, { fallbackKey: 'auth.errors.accountUnavailable' }));
     }
     setUser(profile);
     return profile;
@@ -151,7 +173,7 @@ export const AuthProvider = ({ children }) => {
 
   const register = useCallback(async ({ email, password, fullName, role, privacyAcceptedAt }) => {
     if (!supabase?.auth?.signUp) {
-      throw new Error('Supabase Auth is not available');
+      throw new Error(getFriendlyErrorMessage(null, { fallbackKey: 'auth.errors.serviceUnavailable' }));
     }
 
     const normalizedEmail = email.trim().toLowerCase();
@@ -169,10 +191,7 @@ export const AuthProvider = ({ children }) => {
     });
 
     if (error) {
-      if (error.message.includes('already registered')) {
-        throw new Error('An account with this email address already exists. Please sign in instead.');
-      }
-      throw new Error(error.message);
+      throw Object.assign(new Error(getFriendlyErrorMessage(error, { context: 'register' })), { code: error.code });
     }
 
     // With email confirmation enabled Supabase returns a user with no identities for an
@@ -186,16 +205,19 @@ export const AuthProvider = ({ children }) => {
 
   const setPassword = useCallback(async ({ password }) => {
     if (!supabase?.auth?.updateUser) {
-      throw new Error('Supabase Auth is not available');
+      throw new Error(getFriendlyErrorMessage(null, { fallbackKey: 'auth.errors.serviceUnavailable' }));
     }
     const { error } = await supabase.auth.updateUser({ password });
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw Object.assign(new Error(getFriendlyErrorMessage(error, { context: 'reset' })), { code: error.code });
+    }
   }, []);
 
   const logout = useCallback(async () => {
     // Drop this device from the push registry while the session can still authorise it,
     // otherwise a signed-out handset keeps ringing for someone else's consultations.
     await clearPushToken();
+    setProfileError(false);
     setUser(null);
     // Onboarding drafts hold contact details and medical notes; they must not
     // survive on a shared device after sign-out.
@@ -213,20 +235,33 @@ export const AuthProvider = ({ children }) => {
     } catch (err) {
       console.warn('[auth] Could not clear onboarding drafts:', err);
     }
-    try {
-      await supabase?.auth?.signOut?.();
-    } catch (err) {
-      console.warn('[auth] Error signing out:', err);
-    }
+    await safeSignOut();
   }, []);
 
   const refreshUser = useCallback(async () => {
     const { data: { user: current }, error } = await supabase.auth.getUser();
-    if (error || !current) throw new Error('Please sign in again.');
+    if (error || !current) {
+      throw Object.assign(
+        new Error(getFriendlyErrorMessage(error || 'session_expired', { context: 'auth', fallbackKey: 'auth.errors.sessionExpired' })),
+        { code: 'session_expired' }
+      );
+    }
     const profile = await fetchUserProfile(current);
     if (sessionRef.current?.user?.id === current.id) setUser(profile);
     return profile;
   }, [fetchUserProfile]);
+
+  const retryProfile = useCallback(async () => {
+    const authUser = sessionRef.current?.user;
+    if (!authUser) {
+      return refreshUser().catch(() => null);
+    }
+    const profile = await fetchUserProfile(authUser);
+    if (sessionRef.current?.user?.id === authUser.id) {
+      setUser(profile || null);
+    }
+    return profile;
+  }, [fetchUserProfile, refreshUser]);
 
   const updateUser = useCallback((updates) => {
     setUser(prev => {
@@ -240,7 +275,7 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, login, register, setPassword, logout, updateUser, refreshUser, authInitialized }}>
+    <AuthContext.Provider value={{ user, login, register, setPassword, logout, updateUser, refreshUser, retryProfile, profileError, authInitialized }}>
       {children}
     </AuthContext.Provider>
   );

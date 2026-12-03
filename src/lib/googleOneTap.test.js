@@ -33,4 +33,24 @@ describe('One Tap consent and nonce', () => {
   await f.google.initialize.mock.calls[0][0].callback({ credential: 'late' });
   expect(f.auth.signInWithIdToken).not.toHaveBeenCalled();
  });
+ it('enables FedCM prompt and resets session state with a fresh nonce after token exchange failure', async () => {
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const f = fixture();
+  f.auth.signInWithIdToken.mockResolvedValueOnce({ error: new Error('Invalid nonce') });
+  await prepareOneTap(f);
+  const firstConfig = f.google.initialize.mock.calls[0][0];
+  expect(firstConfig.use_fedcm_for_prompt).toBe(true);
+  await firstConfig.callback({ credential: 'bad-token' });
+  expect(f.onError).toHaveBeenCalledWith(expect.stringMatching(/could not be completed/i));
+  await prepareOneTap(f);
+  expect(f.google.initialize).toHaveBeenCalledTimes(2);
+  expect(f.google.initialize.mock.calls[1][0].nonce).not.toBe(firstConfig.nonce);
+  warnSpy.mockRestore();
+ });
+ it('exits cleanly when Web Crypto subtle is unavailable', async () => {
+  const f = fixture();
+  f.cryptoApi = {};
+  await prepareOneTap(f);
+  expect(f.google.initialize).not.toHaveBeenCalled();
+ });
 });

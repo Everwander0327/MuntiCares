@@ -9,10 +9,15 @@ export const usePresence = () => useContext(PresenceContext);
 export const PresenceProvider = ({ children }) => {
   const { user } = useAuth();
   const [onlineUsers, setOnlineUsers] = useState(new Set());
+  const [isSelfOnline, setIsSelfOnlineState] = useState(true);
+  const isSelfOnlineRef = useRef(true);
   const channelRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
 
   useEffect(() => {
+    isSelfOnlineRef.current = true;
+    setIsSelfOnlineState(true);
+
     if (!user?.id) {
       setOnlineUsers(new Set());
       return;
@@ -54,11 +59,13 @@ export const PresenceProvider = ({ children }) => {
           if (cancelled) return;
 
           if (status === 'SUBSCRIBED') {
-            await channel.track({
-              user_id: user.id,
-              full_name: user.full_name,
-              online_at: new Date().toISOString(),
-            });
+            if (isSelfOnlineRef.current) {
+              await channel.track({
+                user_id: user.id,
+                full_name: user.full_name,
+                online_at: new Date().toISOString(),
+              });
+            }
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
             // Auto-reconnect after 3 seconds
             reconnectTimeoutRef.current = setTimeout(() => {
@@ -82,10 +89,34 @@ export const PresenceProvider = ({ children }) => {
     };
   }, [user?.id, user?.full_name]);
 
+  const setSelfOnline = useCallback(async (nextOnline) => {
+    const desired = Boolean(nextOnline);
+    isSelfOnlineRef.current = desired;
+    setIsSelfOnlineState(desired);
+
+    const channel = channelRef.current;
+    if (!channel || !user?.id) return true;
+
+    try {
+      if (desired) {
+        await channel.track({
+          user_id: user.id,
+          full_name: user.full_name,
+          online_at: new Date().toISOString(),
+        });
+      } else {
+        await channel.untrack();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }, [user?.id, user?.full_name]);
+
   const isUserOnline = useCallback((userId) => onlineUsers.has(userId), [onlineUsers]);
 
   return (
-    <PresenceContext.Provider value={{ onlineUsers, isUserOnline }}>
+    <PresenceContext.Provider value={{ onlineUsers, isUserOnline, isSelfOnline, setSelfOnline }}>
       {children}
     </PresenceContext.Provider>
   );

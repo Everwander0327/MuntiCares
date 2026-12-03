@@ -100,8 +100,8 @@ export const navigation = {
     'popover.announcements': 'Announcements',
     'popover.providers': 'Providers',
     'popover.language': 'Language',
-    'popover.privacyTerms': 'Privacy & Terms',
-    'popover.helpData': 'Help & Data',
+    'popover.patientOnlineSubtitle': 'Visible as online to providers',
+    'popover.patientOfflineSubtitle': 'Appear offline to others',
     'popover.signOut': 'Sign Out',
 
     'notif.header': 'Notifications',
@@ -281,8 +281,8 @@ export const navigation = {
     'popover.announcements': 'Mga Anunsyo',
     'popover.providers': 'Mga Provider',
     'popover.language': 'Wika',
-    'popover.privacyTerms': 'Pribasiya at Tuntunin',
-    'popover.helpData': 'Tulong at Datos',
+    'popover.patientOnlineSubtitle': 'Nakikitang online sa mga provider',
+    'popover.patientOfflineSubtitle': 'Magpakitang offline sa iba',
     'popover.signOut': 'Mag-sign Out',
 
     'notif.header': 'Mga Abiso',

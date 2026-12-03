@@ -4,6 +4,7 @@ import { CrosshairSimple, Plus, Minus } from '@phosphor-icons/react';
 import toast from 'react-hot-toast';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import { SkeletonText } from '@/shared/ui/skeleton';
 import CenterMapPin from './CenterMapPin';
 import BasemapControl from './BasemapControl';
@@ -31,7 +32,7 @@ const ModernLocationPicker = forwardRef(function ModernLocationPicker(
   ref
 ) {
   const { dark } = useTheme();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const tRef = useRef(t);
   tRef.current = t;
   const mapContainer = useRef(null);
@@ -283,11 +284,13 @@ const ModernLocationPicker = forwardRef(function ModernLocationPicker(
       (err) => {
         if (!isMountedRef.current || mapRef.current !== requestingMap) return;
         setLocatingGps(false);
-        if (err.code === 1) {
-          toast.error(t('tracking.map.permissionDenied'));
-        } else {
-          toast.error(t('tracking.map.locationFailed'));
-        }
+        toast.error(
+          getFriendlyErrorMessage(err, {
+            lang: language,
+            context: 'location',
+            fallbackKey: 'errors.tracking.locationFailed',
+          })
+        );
       },
       { enableHighAccuracy: true, timeout: 12000 }
     );

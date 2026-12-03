@@ -16,6 +16,7 @@ import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { parseFhirBundleForImport, buildMergedProfileUpdate } from '@/lib/fhirImport';
+import { formatValidationError } from '@/lib/errorMessages';
 
 const MAX_FHIR_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
 const SAMPLE_DISCHARGE_URL = '/samples/sample-hospital-discharge-ips.json';
@@ -38,7 +39,7 @@ const DEMO_FIELD_LABEL_KEYS = {
 };
 
 const FhirImportModal = ({ open, onClose, currentProfile, onConfirmMerge }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const prefersReducedMotion = useReducedMotion();
   const fileInputRef = useRef(null);
 
@@ -263,10 +264,7 @@ const FhirImportModal = ({ open, onClose, currentProfile, onConfirmMerge }) => {
                             <ul className="mt-2 space-y-1 text-xs text-ink dark:text-slate-200">
                               {parseError.details.slice(0, 6).map((err, idx) => (
                                 <li key={idx} className="break-words">
-                                  <span className="font-mono font-bold text-danger dark:text-danger-dark">
-                                    {err.path}
-                                  </span>
-                                  : {err.message}
+                                  {formatValidationError(err, language)}
                                 </li>
                               ))}
                             </ul>

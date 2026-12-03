@@ -31,7 +31,7 @@ class ErrorBoundary extends React.Component {
               {translate(lang, 'common.error.title')}
             </h2>
             <p className="text-sm text-tertiary dark:text-tertiary mb-6">
-              {this.state.error?.message || translate(lang, 'common.error.fallback')}
+              {translate(lang, 'common.error.fallback')}
             </p>
             <button
               onClick={() => window.location.reload()}

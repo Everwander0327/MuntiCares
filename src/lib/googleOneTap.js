@@ -1,3 +1,5 @@
+import { getFriendlyErrorMessage } from './errorMessages';
+
 let scriptPromise;
 export function loadGoogleIdentity() {
   if (window.google?.accounts?.id) return Promise.resolve(window.google.accounts.id);
@@ -18,7 +20,7 @@ export function loadGoogleIdentity() {
 const sessions = new WeakMap();
 export async function prepareOneTap(options) {
   const { google, clientId, isActive, cryptoApi = globalThis.crypto } = options;
-  if (!isActive()) return;
+  if (!isActive() || !clientId || !cryptoApi?.subtle) return;
   let state = sessions.get(google);
   if (!state) {
     state = { current: options, prompted: false, exchanging: false };
@@ -30,7 +32,10 @@ export async function prepareOneTap(options) {
       // StrictMode may retire the first effect while the nonce is being hashed.
       if (!state.current.isActive()) return false;
       google.initialize({
-        client_id: clientId, nonce: hashed, auto_select: false,
+        client_id: clientId,
+        nonce: hashed,
+        auto_select: false,
+        use_fedcm_for_prompt: true,
         callback: async ({ credential }) => {
           const current = state.current;
           if (!current.isActive() || state.exchanging || !credential) return;
@@ -38,8 +43,17 @@ export async function prepareOneTap(options) {
           try {
             const { error } = await current.auth.signInWithIdToken({ provider: 'google', token: credential, nonce });
             if (error) throw error;
-          } catch {
-            if (current.isActive()) current.onError('Google sign-in could not be completed. Try the Google button below.');
+          } catch (err) {
+            console.warn('[auth] Google One Tap sign-in failed:', err?.message || err);
+            if (sessions.get(google) === state) sessions.delete(google);
+            if (current.isActive()) {
+              current.onError(
+                getFriendlyErrorMessage(err, {
+                  context: 'google',
+                  fallbackKey: 'auth.errors.googleOneTapFailed',
+                })
+              );
+            }
           } finally { state.exchanging = false; current.onBusy(false); }
         },
       });

@@ -24,6 +24,7 @@ import {
 import { fetchRescheduleBusySlots } from '@/features/patient/utils/rescheduleSlots';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { getFriendlyErrorMessage, isSlotConflictError } from '@/lib/errorMessages';
 
 const WORKING_HOURS_START = WORKING_HOURS.START;
 const WORKING_HOURS_END = WORKING_HOURS.END;
@@ -97,7 +98,7 @@ const getReadableDateInfo = (dateStr, locale = 'en-US', fallbackLabel = 'Schedul
 };
 
 const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) => {
-  const { t, isTagalog, translateService } = useLanguage();
+  const { t, language, isTagalog, translateService } = useLanguage();
   const dateLocale = isTagalog ? 'tl-PH' : 'en-US';
   const [mode, setMode] = useState('choose'); // 'choose' | 'cancel' | 'reschedule'
   const [navDir, setNavDir] = useState('right');
@@ -319,7 +320,13 @@ const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) =
       resetAndClose();
     } catch (err) {
       console.error('Error cancelling request:', err);
-      toast.error(t('patient.cancelReschedule.cancelServerError'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'booking',
+          fallbackKey: 'patient.cancelReschedule.cancelServerError',
+        })
+      );
     } finally {
       setSubmitting(false);
     }
@@ -367,7 +374,7 @@ const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) =
         .select('id');
 
       if (error) {
-        if (error.code === '23P01' || error.code === '23505') {
+        if (isSlotConflictError(error) || error.code === '23505') {
           toast.error(t('patient.cancelReschedule.slotTakenError'));
           return;
         }
@@ -384,10 +391,16 @@ const CancelRescheduleModal = ({ isOpen, onClose, request, onActionComplete }) =
       resetAndClose();
     } catch (err) {
       console.error('Error rescheduling request:', err);
-      if (err.code === '23P01' || err.code === '23505') {
+      if (isSlotConflictError(err) || err?.code === '23505') {
         toast.error(t('patient.cancelReschedule.slotTakenError'));
       } else {
-        toast.error(t('patient.cancelReschedule.rescheduleServerError'));
+        toast.error(
+          getFriendlyErrorMessage(err, {
+            lang: language,
+            context: 'booking',
+            fallbackKey: 'patient.cancelReschedule.rescheduleServerError',
+          })
+        );
       }
     } finally {
       setSubmitting(false);

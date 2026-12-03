@@ -9,6 +9,7 @@ import { formatFullVisitAddress } from '../services/addressFormat';
 import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 
 /**
  * VisitDestinationModal — Option 1 (Grab / DoorDash Clean 2-Step Pin Picker)
@@ -24,7 +25,7 @@ export default function VisitDestinationModal({
   confirmLabel,
   onConfirm,
 }) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const resolvedConfirmLabel = confirmLabel ?? t('tracking.dest.defaultConfirm');
   const [step, setStep] = useState('pin'); // 'pin' | 'details'
   const [currentPin, setCurrentPin] = useState(initial || null);
@@ -145,7 +146,13 @@ export default function VisitDestinationModal({
 
       onClose?.();
     } catch (err) {
-      setError(err?.message || t('tracking.dest.errorSaveFailed'));
+      setError(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'tracking',
+          fallbackKey: 'errors.tracking.saveDestFailed',
+        })
+      );
     } finally {
       setSaving(false);
     }

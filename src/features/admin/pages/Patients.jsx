@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '
 import useSort from '@/hooks/useSort';
 import useSearchQueryParam from '@/hooks/useSearchQueryParam';
 import { supabase } from '@/lib/supabase';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import { useLanguage } from '@/contexts/LanguageContext';
 import toast from 'react-hot-toast';
 import { exportToCSV, formatDataForExport } from '@/lib/exportUtils';
@@ -416,7 +417,7 @@ const PatientInspectorBody = ({
 };
 
 const AdminPatients = () => {
-  const { t, formatDate, translateStatus } = useLanguage();
+  const { t, language, formatDate, translateStatus } = useLanguage();
   const tRef = useRef(t);
   tRef.current = t;
   const [searchTerm, setSearchTerm] = useState('');
@@ -672,7 +673,12 @@ const AdminPatients = () => {
       setIsEditingInspector(false);
       await fetchPatients({ silent: true });
     } catch (err) {
-      toast.error(err.message || t('admin.patients.toastUpdateError'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          fallbackKey: 'admin.patients.toastUpdateError',
+        })
+      );
     } finally {
       setModalSaving(false);
     }

@@ -2,49 +2,58 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import {
-  Calendar,
-  Clock,
-  MapPin,
-  ShieldCheck,
-  Check,
-  X,
-  Timer,
-} from '@phosphor-icons/react';
+import { CalendarBlank, ShieldCheck } from '@phosphor-icons/react';
 import toast from 'react-hot-toast';
 import {
   Dialog,
   DialogPortal,
   DialogOverlay,
-  DialogTitle,
   DialogDescription,
 } from '@/shared/ui/dialog';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { useOptionalTheme } from '@/contexts/ThemeContext';
 import useBodyScrollLock from '@/hooks/useBodyScrollLock';
-import { formatSlotLabel, parseLocalDate } from '@/lib/localDate';
+import useMediaQuery from '@/hooks/useMediaQuery';
 import { playToastSound } from '@/lib/audio';
 import {
   getPendingMatchOffers,
   acceptMatchOffer,
   declineMatchOffer,
 } from '../services/matchingService';
+import {
+  formatMatchWhen,
+  formatOfferLocation,
+  formatPlainTimeWindow,
+} from '../lib/matchFormatting';
 
 const RECOVERY_POLL_MS = 10_000;
+const DESKTOP_QUERY = '(min-width: 1024px)';
 
-function computeRemainingSeconds(expiresAt, nowMs = Date.now()) {
+const FOCUS_RING_CLASS =
+  'focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[var(--focus-ring)] focus-visible:outline-offset-2';
+
+function computeRemainingMs(expiresAt, nowMs = Date.now()) {
   if (!expiresAt) return 0;
   const endMs = Date.parse(expiresAt);
   if (!Number.isFinite(endMs)) return 0;
-  return Math.max(0, Math.ceil((endMs - nowMs) / 1000));
+  return Math.max(0, endMs - nowMs);
 }
 
-function computeTotalSeconds(createdAt, expiresAt) {
-  const startMs = Date.parse(createdAt);
-  const endMs = Date.parse(expiresAt);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 60;
-  return Math.max(1, Math.round((endMs - startMs) / 1000));
+function computeRemainingSeconds(expiresAt, nowMs = Date.now()) {
+  const remainingMs = computeRemainingMs(expiresAt, nowMs);
+  if (remainingMs <= 0) return 0;
+  return Math.ceil(remainingMs / 1000);
+}
+
+function computeTotalMs(offer, fallbackRemainingMs) {
+  const startMs = offer?.created_at ? Date.parse(offer.created_at) : NaN;
+  const endMs = offer?.expires_at ? Date.parse(offer.expires_at) : NaN;
+  if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+    return endMs - startMs;
+  }
+  return Math.max(1000, fallbackRemainingMs || 1000);
 }
 
 export default function ProviderMatchOfferOverlay() {
@@ -52,23 +61,29 @@ export default function ProviderMatchOfferOverlay() {
   const { t, isTagalog, translateService } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
-  const prefersReducedMotion = useReducedMotion();
+  const osReducedMotion = useReducedMotion();
+  const theme = useOptionalTheme();
+  const prefersReducedMotion = Boolean(osReducedMotion || theme?.reducedMotion);
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
 
   const [offers, setOffers] = useState([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [submittingAction, setSubmittingAction] = useState(null); // 'accept' | 'decline' | null
+  const [isPeeking, setIsPeeking] = useState(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const inFlightOfferRef = useRef(null);
   const soundedOfferIdsRef = useRef(new Set());
   const announcedArrivalIdsRef = useRef(new Set());
   const announcedUrgentIdsRef = useRef(new Set());
-  const acceptBtnRef = useRef(null);
+  const timedOutOfferIdsRef = useRef(new Set());
+  const mountRemainingMsByOfferRef = useRef(new Map());
+  const headingRef = useRef(null);
   const tRef = useRef(t);
   tRef.current = t;
   const translateServiceRef = useRef(translateService);
   translateServiceRef.current = translateService;
 
-  const locale = isTagalog ? 'tl-PH' : 'en-US';
+  const locale = isTagalog ? 'fil-PH' : 'en-US';
   const providerId = user?.role === 'provider' ? user?.id : null;
 
   const refreshOffers = useCallback(async () => {
@@ -176,16 +191,37 @@ export default function ProviderMatchOfferOverlay() {
     return { activeOffer: liveOffers[0], activeIndex: 0 };
   }, [liveOffers, location.search]);
 
-  // Lock body scroll and hide mobile bottom nav while an offer dialog is open
-  useBodyScrollLock(Boolean(providerId && activeOffer));
+  // Reset schedule-peek collapse whenever a different offer becomes active
+  useEffect(() => {
+    setIsPeeking(false);
+  }, [activeOffer?.id]);
+
+  // Lock body scroll and hide mobile bottom nav only on mobile while the full offer sheet is open
+  useBodyScrollLock(Boolean(providerId && activeOffer && !isDesktop && !isPeeking));
+
+  // Record mount-time remaining ms per offer as a safe fallback only if created_at is absent
+  useEffect(() => {
+    if (!activeOffer) return;
+    if (!mountRemainingMsByOfferRef.current.has(activeOffer.id)) {
+      mountRemainingMsByOfferRef.current.set(
+        activeOffer.id,
+        computeRemainingMs(activeOffer.expires_at, Date.now())
+      );
+    }
+  }, [activeOffer]);
 
   // 250ms tick while an offer is on screen so countdown stays synced to server expires_at
   useEffect(() => {
     if (!activeOffer) return undefined;
+    setNowMs(Date.now());
     const tick = window.setInterval(() => {
       const current = Date.now();
       setNowMs(current);
       if (Date.parse(activeOffer.expires_at) <= current) {
+        if (!timedOutOfferIdsRef.current.has(activeOffer.id)) {
+          timedOutOfferIdsRef.current.add(activeOffer.id);
+          toast(tRef.current('provider.matching.offerTimedOutToast'));
+        }
         setOffers((prev) => prev.filter((o) => o.id !== activeOffer.id));
       }
     }, 250);
@@ -206,11 +242,12 @@ export default function ProviderMatchOfferOverlay() {
     }
   }, [activeOffer]);
 
+  const remainingMs = activeOffer ? computeRemainingMs(activeOffer.expires_at, nowMs) : 0;
   const remainingSeconds = activeOffer
     ? computeRemainingSeconds(activeOffer.expires_at, nowMs)
     : 0;
 
-  // Assertive screen-reader announcements on arrival and once at <= 15s remaining
+  // Assertive screen-reader announcements on arrival and once at <= 15s remaining (throttled)
   useEffect(() => {
     if (!activeOffer) {
       setLiveAnnouncement('');
@@ -222,14 +259,18 @@ export default function ProviderMatchOfferOverlay() {
       setLiveAnnouncement(
         tRef.current('provider.matching.offerArrivalAnnouncement', {
           service: translateServiceRef.current(activeOffer.service),
-          area: activeOffer.approximate_area || 'Muntinlupa City',
+          area: activeOffer.approximate_area || tRef.current('provider.matching.defaultArea'),
           seconds: remainingSeconds,
         })
       );
       return;
     }
 
-    if (remainingSeconds > 0 && remainingSeconds <= 15 && !announcedUrgentIdsRef.current.has(activeOffer.id)) {
+    if (
+      remainingSeconds > 0 &&
+      remainingSeconds <= 15 &&
+      !announcedUrgentIdsRef.current.has(activeOffer.id)
+    ) {
       announcedUrgentIdsRef.current.add(activeOffer.id);
       setLiveAnnouncement(
         tRef.current('provider.matching.offerUrgentAnnouncement', {
@@ -241,38 +282,37 @@ export default function ProviderMatchOfferOverlay() {
 
   if (!providerId) return null;
 
-  const totalSeconds = activeOffer
-    ? computeTotalSeconds(activeOffer.created_at, activeOffer.expires_at)
-    : 60;
-  const progressRatio = Math.max(0, Math.min(1, remainingSeconds / totalSeconds));
+  const fallbackMs = activeOffer ? mountRemainingMsByOfferRef.current.get(activeOffer.id) : 1000;
+  const totalMs = activeOffer ? computeTotalMs(activeOffer, fallbackMs) : 1000;
+  const progressRatio = Math.max(0, Math.min(1, remainingMs / totalMs));
 
-  const parsedDate = activeOffer ? parseLocalDate(activeOffer.visit_date) : null;
-  const formattedDate = parsedDate
-    ? parsedDate.toLocaleDateString(locale, {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-      })
-    : activeOffer?.visit_date || '';
-  const formattedTimeWindow = activeOffer
-    ? formatSlotLabel(activeOffer.visit_time, activeOffer.duration_minutes || 30)
+  const durationMinutes = activeOffer?.duration_minutes || 30;
+  const timeRangeTo = t('provider.matching.timeRangeTo');
+  const formattedWhen = activeOffer
+    ? formatMatchWhen(activeOffer.visit_date, activeOffer.visit_time, durationMinutes, locale, timeRangeTo)
     : '';
-  const distanceKm =
-    activeOffer?.distance_km != null && Number.isFinite(Number(activeOffer.distance_km))
-      ? Number(activeOffer.distance_km)
-      : null;
-  const formattedDistance = distanceKm != null ? distanceKm.toFixed(1) : '0.0';
-  const distanceLabel =
-    distanceKm != null && distanceKm < 0.5
-      ? t('provider.matching.distanceSameBarangay')
-      : t('provider.matching.distanceApprox', { km: formattedDistance });
+  const formattedTimeWindow = activeOffer
+    ? formatPlainTimeWindow(activeOffer.visit_time, durationMinutes, timeRangeTo)
+    : '';
+  const formattedWhere = activeOffer
+    ? formatOfferLocation(activeOffer.approximate_area, activeOffer.distance_km, t)
+    : '';
+  const countdownText =
+    remainingSeconds === 1
+      ? t('provider.matching.secondsLeftOne')
+      : t('provider.matching.secondsLeft', { seconds: remainingSeconds });
 
   const removeOffer = (offerId) => {
     setOffers((prev) => prev.filter((o) => o.id !== offerId));
   };
 
   const handleAccept = async () => {
-    if (!activeOffer || inFlightOfferRef.current === activeOffer.id || submittingAction || remainingSeconds <= 0) {
+    if (
+      !activeOffer ||
+      inFlightOfferRef.current === activeOffer.id ||
+      submittingAction ||
+      remainingSeconds <= 0
+    ) {
       return;
     }
     inFlightOfferRef.current = activeOffer.id;
@@ -321,15 +361,70 @@ export default function ProviderMatchOfferOverlay() {
 
   return (
     <>
-      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true" data-testid="match-offer-live-region">
+      <div
+        className="sr-only"
+        role="alert"
+        aria-live="assertive"
+        aria-atomic="true"
+        data-testid="match-offer-live-region"
+      >
         {liveAnnouncement}
       </div>
 
+      {/* Compact live-countdown pill when provider collapses the offer to peek at their schedule */}
+      {activeOffer && isPeeking && (
+        <div
+          role="region"
+          aria-label={t('provider.matching.newVisitRequestHeading')}
+          data-testid="match-offer-peek-pill"
+          className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] lg:bottom-6 right-4 lg:right-6 z-overlay"
+        >
+          <button
+            type="button"
+            onClick={() => setIsPeeking(false)}
+            aria-label={t('provider.matching.peekOfferPillAria', {
+              service: translateService(activeOffer.service),
+              seconds: remainingSeconds,
+            })}
+            className={`relative overflow-hidden min-h-[44px] max-w-[320px] rounded-2xl bg-match-bg text-match-ink border border-match-border shadow-soft px-4 py-2.5 flex items-center gap-3 text-left cursor-pointer transition-transform active:scale-[0.98] ${FOCUS_RING_CLASS}`}
+          >
+            <span
+              className="absolute inset-x-0 top-0 h-[3px] bg-match-surface overflow-hidden"
+              aria-hidden="true"
+            >
+              <span
+                className={`block h-full w-full mc-countdown-bar-fill ${
+                  remainingSeconds <= 15 ? 'bg-match-destructive' : 'bg-match-primary'
+                } ${prefersReducedMotion ? 'mc-countdown-bar-fill--static' : ''}`.trim()}
+                style={{ transform: `scaleX(${progressRatio})` }}
+              />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-display font-semibold text-sm text-match-ink truncate">
+                {translateService(activeOffer.service)}
+              </span>
+              <span
+                data-testid="match-offer-peek-countdown"
+                className={`block text-xs font-semibold tabular-nums ${
+                  remainingSeconds <= 15 ? 'text-match-destructive' : 'text-match-muted'
+                }`}
+              >
+                {countdownText}
+              </span>
+            </span>
+            <span className="shrink-0 rounded-xl bg-match-primary text-match-on-primary px-3 py-1.5 text-xs font-semibold">
+              {t('provider.matching.returnToOfferBtn')}
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* Keep AnimatePresence mounted outside the activeOffer conditional so exit animations execute. */}
       <AnimatePresence>
-        {activeOffer && (
+        {activeOffer && !isPeeking && (
           <Dialog
             key={activeOffer.id}
+            modal={!isDesktop}
             open={true}
             onOpenChange={() => {
               // Escape and outside clicks are intentionally no-ops so timed offers are never
@@ -337,21 +432,24 @@ export default function ProviderMatchOfferOverlay() {
             }}
           >
             <DialogPortal forceMount>
-              <DialogOverlay asChild>
-                <motion.div
-                  initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
-                  className="fixed inset-0 z-overlay bg-slate-950/75 backdrop-blur-md"
-                />
-              </DialogOverlay>
+              {!isDesktop && (
+                <DialogOverlay asChild>
+                  <motion.div
+                    initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
+                    data-testid="match-offer-backdrop"
+                    className="fixed inset-0 z-overlay bg-ink/55"
+                  />
+                </DialogOverlay>
+              )}
               <DialogPrimitive.Content
                 asChild
-                aria-modal="true"
+                aria-modal={!isDesktop}
                 onOpenAutoFocus={(event) => {
                   event.preventDefault();
-                  acceptBtnRef.current?.focus();
+                  headingRef.current?.focus();
                 }}
                 onEscapeKeyDown={(event) => event.preventDefault()}
                 onPointerDownOutside={(event) => event.preventDefault()}
@@ -361,177 +459,174 @@ export default function ProviderMatchOfferOverlay() {
                   initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
                   data-testid="match-offer-overlay"
-                  className="fixed inset-0 z-overlay flex items-end sm:items-center justify-center p-0 sm:p-4"
+                  className="fixed inset-0 z-overlay flex items-end justify-center sm:items-end sm:justify-end p-0 sm:p-6 pointer-events-none"
                 >
                   <motion.div
-                    initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 32, scale: 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.97 }}
-                    transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: [0.32, 0.72, 0, 1] }}
-                    className="neu-flat bg-surface-shell rounded-t-[2rem] sm:rounded-[2rem] w-full max-w-md max-h-[92dvh] overflow-y-auto shadow-2xl border-t sm:border border-white/80 dark:border-white/10"
+                    initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 24 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 20 }}
+                    transition={{ duration: prefersReducedMotion ? 0 : 0.22, ease: [0.32, 0.72, 0, 1] }}
+                    className="pointer-events-auto w-full sm:max-w-[420px] max-h-[92dvh] overflow-y-auto rounded-t-[2rem] sm:rounded-[2rem] bg-match-bg text-match-ink border-t sm:border border-match-border shadow-soft font-sans"
                   >
-                    {/* GPU-composited scaleX Countdown Progress Bar */}
-                    <div className="h-1.5 w-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                    {/* 6px countdown bar (scaleX, linear, static update under reduced motion) */}
+                    <div
+                      className="h-[6px] w-full bg-match-surface overflow-hidden"
+                      aria-hidden="true"
+                    >
                       <div
                         data-testid="match-offer-progress"
-                        className={`h-full w-full origin-left transition-transform duration-200 ease-fluid ${
-                          remainingSeconds <= 15 ? 'bg-danger dark:bg-danger-dark' : 'bg-success dark:bg-success-dark'
-                        }`}
+                        className={`mc-countdown-bar-fill h-full w-full ${
+                          remainingSeconds <= 15 ? 'bg-match-destructive' : 'bg-match-primary'
+                        } ${prefersReducedMotion ? 'mc-countdown-bar-fill--static' : ''}`.trim()}
                         style={{ transform: `scaleX(${progressRatio})` }}
                       />
                     </div>
 
-                    <div className="p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
-                      {/* Header + Countdown Pill */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-soft dark:bg-success-darkSoft text-success dark:text-success-dark text-2xs font-extrabold uppercase tracking-wider">
-                              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-                                {!prefersReducedMotion && (
-                                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success dark:bg-success-dark opacity-75" />
-                                )}
-                                <span
-                                  data-testid="match-offer-ping-dot"
-                                  className="relative inline-flex rounded-full h-2 w-2 bg-success dark:bg-success-dark"
-                                />
-                              </span>
-                              <span>{t('provider.matching.newOfferBadge')}</span>
-                            </div>
-                            {liveOffers.length > 1 && (
-                              <span
-                                data-testid="match-offer-queue-badge"
-                                className="inline-flex items-center px-2.5 py-1 rounded-full neu-flat-sm text-2xs font-extrabold uppercase tracking-wider text-link dark:text-primary-400 tabular-nums"
-                              >
-                                {t('provider.matching.offerQueueCount', {
-                                  current: activeIndex + 1,
-                                  total: liveOffers.length,
-                                })}
-                              </span>
-                            )}
-                          </div>
-                          <DialogTitle asChild>
-                            <h2 className="font-display text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-2 leading-tight">
-                              {translateService(activeOffer.service)}
-                            </h2>
-                          </DialogTitle>
-                          <DialogDescription className="sr-only">
-                            {t('provider.matching.offerSrDescription', {
-                              service: translateService(activeOffer.service),
-                              date: formattedDate,
-                              time: formattedTimeWindow,
-                              area: activeOffer.approximate_area || 'Muntinlupa City',
-                              seconds: remainingSeconds,
-                            })}
-                          </DialogDescription>
-                          <p className="text-sm font-bold text-link dark:text-primary-400 mt-0.5">
-                            {t('provider.matching.durationLabel', { mins: activeOffer.duration_minutes || 30 })}
+                    <div className="p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-5">
+                      {/* Header line: "New visit request" + "N seconds left" + Peek schedule */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-base font-medium text-match-muted">
+                            {t('provider.matching.newVisitRequestHeading')}
+                          </p>
+                          <p
+                            data-testid="match-offer-countdown"
+                            className={`text-base font-semibold tabular-nums shrink-0 ${
+                              remainingSeconds <= 15 ? 'text-match-destructive' : 'text-match-ink'
+                            }`}
+                          >
+                            {countdownText}
                           </p>
                         </div>
 
-                        <div
-                          data-testid="match-offer-countdown"
-                          className={`neu-flat-sm rounded-2xl px-3 py-2 text-center shrink-0 border ${
-                            remainingSeconds <= 15
-                              ? 'border-danger/35 text-danger dark:text-danger-dark'
-                              : 'border-white/75 dark:border-white/10 text-slate-900 dark:text-white'
-                          }`}
-                        >
-                          <div className="flex items-center justify-center gap-1 text-2xs font-extrabold uppercase tracking-wider text-tertiary">
-                            <Timer className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>{t('provider.matching.timeLeftLabel')}</span>
-                          </div>
-                          <div className="font-display text-2xl font-black tabular-nums leading-none mt-1">
-                            {remainingSeconds}s
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Privacy-Safe Visit Summary (no patient identity or exact address) */}
-                      <div className="neu-inset rounded-2xl p-4 space-y-3 border border-white/60 dark:border-white/5">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-primary/10 dark:bg-primary-400/15 text-link dark:text-primary-400 flex items-center justify-center shrink-0">
-                            <Calendar className="w-5 h-5" aria-hidden="true" />
-                          </div>
-                          <div className="min-w-0">
-                            <span className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block">
-                              {t('provider.matching.scheduleLabel')}
-                            </span>
-                            <span className="text-sm font-extrabold text-slate-900 dark:text-white block truncate">
-                              {formattedDate}
-                            </span>
-                            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 tabular-nums">
-                              <Clock className="w-3.5 h-3.5 text-tertiary shrink-0" aria-hidden="true" />
-                              {formattedTimeWindow}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="pt-3 border-t border-slate-200/70 dark:border-white/10 flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-success-soft dark:bg-success-darkSoft text-success dark:text-success-dark flex items-center justify-center shrink-0">
-                            <MapPin className="w-5 h-5" aria-hidden="true" />
-                          </div>
-                          <div className="min-w-0">
-                            <span className="text-2xs font-extrabold uppercase tracking-wider text-tertiary block">
-                              {t('provider.matching.areaLabel')}
-                            </span>
-                            <span className="text-sm font-extrabold text-slate-900 dark:text-white block truncate">
-                              {activeOffer.approximate_area || 'Muntinlupa City'}
-                            </span>
-                            <span
-                              data-testid="match-offer-distance"
-                              className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums"
+                        <div className="flex items-center justify-between gap-2">
+                          {liveOffers.length > 1 ? (
+                            <p
+                              data-testid="match-offer-queue-badge"
+                              className="text-sm text-match-muted tabular-nums"
                             >
-                              {distanceLabel}
-                            </span>
-                          </div>
+                              {t('provider.matching.offerQueueCount', {
+                                current: activeIndex + 1,
+                                total: liveOffers.length,
+                              })}
+                            </p>
+                          ) : (
+                            <span />
+                          )}
+                          <button
+                            type="button"
+                            disabled={Boolean(submittingAction)}
+                            onClick={() => setIsPeeking(true)}
+                            data-testid="match-offer-peek-schedule"
+                            className={`inline-flex items-center gap-1.5 min-h-[44px] -my-2 px-2.5 rounded-xl text-sm font-semibold text-match-primary hover:bg-match-surface transition-colors cursor-pointer disabled:opacity-50 ${FOCUS_RING_CLASS}`}
+                          >
+                            <CalendarBlank className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>{t('provider.matching.peekScheduleBtn')}</span>
+                          </button>
                         </div>
                       </div>
 
-                      {/* Privacy Assurance */}
-                      <div className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300 px-1">
-                        <ShieldCheck className="w-4 h-4 text-success dark:text-success-dark shrink-0 mt-0.5" aria-hidden="true" />
-                        <span>{t('provider.matching.addressAfterAcceptNote')}</span>
+                      {/* Title: service name (safe initial focus target — never Accept) */}
+                      <div>
+                        <DialogPrimitive.Title asChild>
+                          <h2
+                            ref={headingRef}
+                            tabIndex={-1}
+                            data-testid="match-offer-heading"
+                            className="font-display font-semibold text-2xl text-match-ink leading-snug tracking-tight mc-step-region outline-none"
+                          >
+                            {translateService(activeOffer.service)}
+                          </h2>
+                        </DialogPrimitive.Title>
+                        <DialogDescription className="sr-only">
+                          {t('provider.matching.offerSrDescription', {
+                            service: translateService(activeOffer.service),
+                            date: formattedWhen,
+                            time: formattedTimeWindow,
+                            area: activeOffer.approximate_area || t('provider.matching.defaultArea'),
+                            seconds: remainingSeconds,
+                          })}
+                        </DialogDescription>
                       </div>
 
-                      {/* Action Buttons */}
-                      <div className="grid grid-cols-2 gap-3 pt-1">
+                      {/* Plain detail list (Length, When, Where) */}
+                      <dl
+                        data-testid="match-offer-details"
+                        className="divide-y divide-match-border border-y border-match-border text-base"
+                      >
+                        <div className="grid grid-cols-[5.5rem_1fr] gap-3 py-3">
+                          <dt className="text-match-muted font-normal">
+                            {t('provider.matching.detailLengthLabel')}
+                          </dt>
+                          <dd className="text-match-ink font-medium min-w-0 tabular-nums">
+                            {t('provider.matching.detailLengthValue', { mins: durationMinutes })}
+                          </dd>
+                        </div>
+                        <div className="grid grid-cols-[5.5rem_1fr] gap-3 py-3">
+                          <dt className="text-match-muted font-normal">
+                            {t('provider.matching.detailWhenLabel')}
+                          </dt>
+                          <dd className="text-match-ink font-medium min-w-0 tabular-nums">
+                            {formattedWhen}
+                          </dd>
+                        </div>
+                        <div className="grid grid-cols-[5.5rem_1fr] gap-3 py-3">
+                          <dt className="text-match-muted font-normal">
+                            {t('provider.matching.detailWhereLabel')}
+                          </dt>
+                          <dd className="text-match-ink font-medium min-w-0">
+                            {formattedWhere}
+                          </dd>
+                        </div>
+                      </dl>
+
+                      {/* Address privacy note */}
+                      <div
+                        data-testid="match-offer-address-note"
+                        className="rounded-2xl bg-match-surface border border-match-border px-3.5 py-3 flex items-start gap-2.5 text-sm text-match-muted leading-relaxed"
+                      >
+                        <ShieldCheck
+                          className="w-4 h-4 text-success dark:text-success-dark shrink-0 mt-0.5"
+                          weight="fill"
+                          aria-hidden="true"
+                        />
+                        <span>{t('provider.matching.fullAddressAfterAcceptNote')}</span>
+                      </div>
+
+                      {/* Actions: 56px primary "Accept visit" + secondary text button "Decline" */}
+                      <div className="space-y-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={Boolean(submittingAction) || remainingSeconds <= 0}
+                          onClick={handleAccept}
+                          data-testid="match-offer-accept"
+                          className={`w-full h-14 px-5 rounded-2xl bg-match-primary hover:bg-match-primary-hover text-match-on-primary text-base font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${FOCUS_RING_CLASS}`}
+                        >
+                          {submittingAction === 'accept'
+                            ? t('provider.matching.acceptingBtn')
+                            : t('provider.matching.acceptVisitBtn')}
+                        </button>
+
                         <button
                           type="button"
                           disabled={Boolean(submittingAction)}
                           onClick={handleDecline}
                           data-testid="match-offer-decline"
-                          className="neu-btn min-h-[3.125rem] py-3 px-4 rounded-2xl text-sm font-extrabold text-danger dark:text-danger-dark flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-50"
+                          className={`w-full min-h-[2.75rem] px-4 rounded-2xl text-match-muted hover:text-match-destructive hover:underline text-base font-semibold transition-colors cursor-pointer disabled:opacity-50 ${FOCUS_RING_CLASS}`}
                         >
-                          {submittingAction !== 'decline' && (
-                            <X className="w-4 h-4" weight="bold" aria-hidden="true" />
-                          )}
-                          <span>
-                            {submittingAction === 'decline'
-                              ? t('provider.matching.decliningBtn')
-                              : t('provider.matching.declineBtn')}
-                          </span>
+                          {submittingAction === 'decline'
+                            ? t('provider.matching.decliningBtn')
+                            : t('provider.matching.declineBtn')}
                         </button>
 
-                        <button
-                          ref={acceptBtnRef}
-                          type="button"
-                          disabled={Boolean(submittingAction) || remainingSeconds <= 0}
-                          onClick={handleAccept}
-                          data-testid="match-offer-accept"
-                          className="neu-btn-primary min-h-[3.125rem] py-3 px-4 rounded-2xl text-sm font-extrabold shadow-lg flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
+                        <p
+                          data-testid="match-offer-auto-offline-note"
+                          className="text-xs text-match-muted text-center leading-relaxed pt-1"
                         >
-                          {submittingAction !== 'accept' && (
-                            <Check className="w-4 h-4" weight="bold" aria-hidden="true" />
-                          )}
-                          <span>
-                            {submittingAction === 'accept'
-                              ? t('provider.matching.acceptingBtn')
-                              : t('provider.matching.acceptBtn')}
-                          </span>
-                        </button>
+                          {t('provider.matching.autoOfflineRuleNote')}
+                        </p>
                       </div>
                     </div>
                   </motion.div>

@@ -1,5 +1,9 @@
+import { getFriendlyErrorMessage, parseAuthUrlError } from './errorMessages';
+
 export async function startGoogleSignIn(auth, { accepted, origin }) {
-  if (!accepted) throw new Error('Please accept the privacy notice to continue with Google.');
+  if (!accepted) {
+    throw new Error(getFriendlyErrorMessage('Please accept the privacy notice', { context: 'google' }));
+  }
   const { error } = await auth.signInWithOAuth({
     provider: 'google',
     options: {
@@ -8,12 +12,13 @@ export async function startGoogleSignIn(auth, { accepted, origin }) {
       queryParams: { prompt: 'select_account' },
     },
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw Object.assign(
+      new Error(getFriendlyErrorMessage(error, { context: 'google' })),
+      { code: error.code }
+    );
+  }
 }
 export function googleCallbackError(search, hash) {
-  const query = new URLSearchParams(search);
-  const fragment = new URLSearchParams(hash.replace(/^#/, ''));
-  const error = query.get('error') || fragment.get('error');
-  if (!error) return '';
-  return error === 'access_denied' ? 'Google sign-in was cancelled. Please try again.' : 'Google sign-in could not be completed. Please try again or use email and password.';
+  return parseAuthUrlError(search, hash, { context: 'google' });
 }

@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from './AuthContext';
+import { useLanguage } from './LanguageContext';
 import { supabase } from '../lib/supabase';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -14,6 +15,7 @@ export const useCalls = () => useContext(CallContext);
 export const CallProvider = ({ children }) => {
   const auth = useAuth();
   const user = auth?.user;
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const [incomingCall, setIncomingCall] = useState(null);
   const [callDeclinedByPeer, setCallDeclinedByPeer] = useState(false);
@@ -229,7 +231,7 @@ export const CallProvider = ({ children }) => {
       role = data?.role || null;
     }
     if (!role) {
-      toast.error('Still signing you in — please tap Accept once more.');
+      toast.error(t('errors.calls.stillSigningIn'));
       return;
     }
     if (incomingCall.callId) logCallEvent(incomingCall.callId, user.id, 'call_accepted', { role });
@@ -240,7 +242,7 @@ export const CallProvider = ({ children }) => {
     // Refused, not just cleared: the row keeps its 'ringing' status until the connection
     // is recorded, and the recovery poll would otherwise re-present it over a live call.
     refuseCall(incomingCall.callId);
-  }, [incomingCall, navigate, refuseCall, user]);
+  }, [incomingCall, navigate, refuseCall, t, user]);
 
   const rejectCall = useCallback(() => {
     if (!incomingCall || !user) return;

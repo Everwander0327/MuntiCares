@@ -15,6 +15,7 @@ import { supabase } from '@/lib/supabase';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { markPresessionSubmitted } from '@/features/patient/utils/localState';
@@ -100,7 +101,7 @@ const getInitialSessionState = (open, requestId) => {
 
 const PreSessionUploadModal = ({ isOpen, onClose, request }) => {
   const { user } = useAuth();
-  const { t, translateService } = useLanguage();
+  const { t, language, translateService } = useLanguage();
   const [activeTab, setActiveTab] = useState(
     () => getInitialSessionState(isOpen, request?.id).tab,
   ); // 'checklist' | 'intake'
@@ -311,7 +312,13 @@ const PreSessionUploadModal = ({ isOpen, onClose, request }) => {
       onClose();
     } catch (err) {
       console.error('Error submitting pre-session data:', err);
-      toast.error(t('patient.preSession.submitError'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'upload',
+          fallbackKey: 'patient.preSession.submitError',
+        })
+      );
     } finally {
       setUploading(false);
     }

@@ -10,6 +10,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { markRequestRated } from '@/features/patient/utils/localState';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 
 const RATING_LABEL_KEYS = {
   1: 'patient.review.rating1',
@@ -46,7 +47,7 @@ const getInitials = (name) =>
 
 const ReviewModal = ({ isOpen, onClose, request, onReviewSubmitted }) => {
   const { user } = useAuth();
-  const { t, translateService } = useLanguage();
+  const { t, language, translateService } = useLanguage();
   const shouldReduceMotion = useReducedMotion();
   const [rating, setRating] = useState(0);
   const [hovered, setHovered] = useState(0);
@@ -172,7 +173,12 @@ const ReviewModal = ({ isOpen, onClose, request, onReviewSubmitted }) => {
       if (submittedCb) submittedCb(request.id);
     } catch (err) {
       console.error('Error submitting review:', err);
-      toast.error(t('patient.review.submitError'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          fallbackKey: 'patient.review.submitError',
+        })
+      );
     } finally {
       setSubmitting(false);
     }

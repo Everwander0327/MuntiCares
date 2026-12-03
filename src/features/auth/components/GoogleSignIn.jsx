@@ -1,11 +1,14 @@
-import { GOOGLE_CLIENT_ID } from '@/lib/googleClientId';
+import { GOOGLE_CLIENT_ID, GOOGLE_ONE_TAP_DISABLED } from '@/lib/googleClientId';
 import { loadGoogleIdentity, prepareOneTap } from '@/lib/googleOneTap';
 import { useEffect, useId, useRef, useState } from 'react';
 import { CircleNotch } from '@phosphor-icons/react';
 import { supabase } from '@/lib/supabase';
 import { startGoogleSignIn } from '@/lib/googleAuth';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 
 export default function GoogleSignIn({ disabled = false, privacyAccepted }) {
+  const { language } = useLanguage();
   const consentId = useId();
   const errorId = useId();
   const [accepted, setAccepted] = useState(false);
@@ -15,7 +18,7 @@ export default function GoogleSignIn({ disabled = false, privacyAccepted }) {
   const [error, setError] = useState('');
   const activeRef = useRef(false);
   useEffect(() => {
-    activeRef.current = hasConsent && !disabled;
+    activeRef.current = hasConsent && !disabled && !GOOGLE_ONE_TAP_DISABLED;
     if (!activeRef.current) return undefined;
     let disposed = false;
     let identity;
@@ -35,7 +38,7 @@ export default function GoogleSignIn({ disabled = false, privacyAccepted }) {
     window.google?.accounts?.id?.cancel();
     setError(''); setBusy(true);
     try { await startGoogleSignIn(supabase.auth, { accepted: hasConsent, origin: window.location.origin }); }
-    catch (err) { setError(err.message || 'Unable to sign in with Google.'); setBusy(false); }
+    catch (err) { setError(getFriendlyErrorMessage(err, { lang: language, context: 'google' })); setBusy(false); }
   }
   return (
     <div className="mt-5 space-y-4">
@@ -61,7 +64,7 @@ export default function GoogleSignIn({ disabled = false, privacyAccepted }) {
             <path fill="#EA4335" d="M12 5.96c1.47 0 2.79.51 3.82 1.51l2.86-2.86A9.59 9.59 0 0 0 12 2a10 10 0 0 0-8.93 5.49l3.34 2.59C7.2 7.72 9.4 5.96 12 5.96Z" />
           </svg>
         )}
-        <span>{busy ? 'Connecting to Google…' : 'Continue with Google'}</span>
+        <span>{busy ? 'Connecting to Googleâ€¦' : 'Continue with Google'}</span>
       </button>
 
       {!sharedConsent && <label id={consentId} className="flex cursor-pointer items-start gap-2.5 rounded-lg text-xs leading-relaxed text-txt-secondary dark:text-txt-darkSecondary">

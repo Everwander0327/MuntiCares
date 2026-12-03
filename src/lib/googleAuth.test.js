@@ -11,8 +11,18 @@ describe('Google sign in', () => {
   await startGoogleSignIn(auth, { accepted: true, origin: 'https://example.com', redirect: 'https://evil.test' });
   expect(auth.signInWithOAuth).toHaveBeenCalledWith({ provider: 'google', options: { redirectTo: 'https://example.com/login', scopes: 'openid email profile', queryParams: { prompt: 'select_account' } } });
  });
- it('surfaces provider errors', async () => {
-  await expect(startGoogleSignIn({ signInWithOAuth: async () => ({ error: { message: 'Provider disabled' } }) }, { accepted: true, origin: 'https://example.com' })).rejects.toThrow('Provider disabled');
+ it('surfaces friendly provider errors without leaking raw messages', async () => {
+  const promise = startGoogleSignIn(
+    { signInWithOAuth: async () => ({ error: { message: 'Unsupported provider: provider is not enabled' } }) },
+    { accepted: true, origin: 'https://example.com' }
+  );
+  await expect(promise).rejects.toThrow(/Google sign-in is currently unavailable/i);
+
+  const genericPromise = startGoogleSignIn(
+    { signInWithOAuth: async () => ({ error: { message: 'Internal GoTrue 500 error' } }) },
+    { accepted: true, origin: 'https://example.com' }
+  );
+  await expect(genericPromise).rejects.toThrow(/Google sign-in could not be completed/i);
  });
  it('does not render untrusted callback error descriptions', () => {
   expect(googleCallbackError('?error=access_denied&error_description=private', '')).toContain('cancelled');

@@ -1,11 +1,29 @@
+import { getStoredLanguage } from '@/i18n';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
+
+function createLocationError(rawError, codeOverride) {
+  const message = getFriendlyErrorMessage(rawError, {
+    lang: getStoredLanguage(),
+    context: 'location',
+    fallbackKey: 'errors.tracking.locationFailed',
+  });
+  const error = new Error(message);
+  if (codeOverride !== undefined) {
+    error.code = codeOverride;
+  } else if (rawError?.code !== undefined) {
+    error.code = rawError.code;
+  }
+  return error;
+}
+
 // Browser location tracking requires an open, visible page.
 export async function startLocationWatch(onFix, onError) {
   if (!('geolocation' in navigator)) {
-    onError?.(new Error('Geolocation is not supported on this browser/device.'));
+    onError?.(createLocationError('This browser does not support geolocation.', 'GEO_UNSUPPORTED'));
     return async () => {};
   }
   if (!window.isSecureContext) {
-    onError?.(new Error('Live tracking requires HTTPS. If on phone/LAN, restart with "npm run dev:https" or use localhost.'));
+    onError?.(createLocationError('Live tracking requires HTTPS.', 'HTTPS_REQUIRED'));
     return async () => {};
   }
 
@@ -59,15 +77,7 @@ export async function startLocationWatch(onFix, onError) {
           startWatch(false);
           return;
         }
-        let msg = err.message;
-        if (err.code === 1) {
-          msg = 'Location permission denied. Click the lock/tune icon beside the URL in your browser to Allow Location access, or check your OS Location settings.';
-        } else if (err.code === 2) {
-          msg = 'Location unavailable. Please make sure your device GPS / Windows Location service is turned ON.';
-        } else if (err.code === 3) {
-          msg = 'GPS fix timed out. Retrying…';
-        }
-        onError?.(new Error(msg));
+        onError?.(createLocationError(err));
       },
       {
         enableHighAccuracy: highAccuracy,

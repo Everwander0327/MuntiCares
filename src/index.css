@@ -172,6 +172,25 @@ a,
   --z-overlay: 1100; /* modal backdrop, dialog, sheet */
   --z-toast: 1200;   /* notifications, above every overlay */
 
+  /* Caregiver Match semantic tokens (light — unified with active 9-theme palette) */
+  --match-bg-rgb: var(--surface-card-rgb);
+  --match-surface-rgb: var(--surface-page);
+  --match-border-rgb: var(--surface-border);
+  --match-ink-rgb: var(--ink-rgb);
+  --match-muted-rgb: var(--txt-secondary-rgb);
+  --match-primary-rgb: var(--primary-rgb);
+  --match-primary-hover-rgb: var(--primary-hover-rgb);
+  --match-on-primary-rgb: var(--on-primary-rgb);
+  --match-search-rgb: 242 178 27;         /* #F2B21B marigold */
+  --match-on-search-rgb: 20 33 61;        /* #14213D */
+  --match-block-checked-rgb: 195 204 227; /* #C3CCE3 */
+  --match-block-idle-rgb: 227 231 238;    /* #E3E7EE */
+  --match-destructive-rgb: 188 48 48;     /* #BC3030 clinical danger */
+  --match-on-destructive-rgb: 255 255 255;/* #FFFFFF */
+  --match-home-bg-rgb: var(--ink-rgb);
+  --match-home-fg-rgb: 255 255 255;
+  --match-home-border-rgb: 255 255 255;
+
   /* Neumorphic mobile nav & canvas surface tokens */
   --bg: #e4e9f1;
   --hi: #ffffff;
@@ -207,6 +226,25 @@ html.dark[data-color-theme] {
   --active: rgb(var(--primary-light-rgb));
   --accent: rgb(var(--primary-rgb));
   --accent2: rgb(var(--primary-hover-rgb));
+
+  /* Caregiver Match semantic tokens (dark — unified with active 9-theme palette) */
+  --match-bg-rgb: var(--surface-dark-card-rgb);
+  --match-surface-rgb: var(--surface-dark-subtle-rgb);
+  --match-border-rgb: var(--surface-dark-border-rgb);
+  --match-ink-rgb: var(--txt-dark-primary-rgb);
+  --match-muted-rgb: var(--txt-dark-secondary-rgb);
+  --match-primary-rgb: var(--primary-light-rgb);
+  --match-primary-hover-rgb: var(--primary-sky-rgb);
+  --match-on-primary-rgb: var(--neu-dark-primary-fg-rgb);
+  --match-search-rgb: 242 178 27;         /* #F2B21B marigold */
+  --match-on-search-rgb: 20 33 61;        /* #14213D */
+  --match-block-checked-rgb: 84 106 146;  /* #546A92 */
+  --match-block-idle-rgb: 54 74 99;       /* #364A63 */
+  --match-destructive-rgb: 244 145 139;   /* #F4918B clinical danger-dark */
+  --match-on-destructive-rgb: 60 27 26;   /* #3C1B1A */
+  --match-home-bg-rgb: var(--primary-light-rgb);
+  --match-home-fg-rgb: var(--neu-dark-primary-fg-rgb);
+  --match-home-border-rgb: var(--surface-dark-card-rgb);
 }
 
 /* 2. Botanical Sage */
@@ -1474,42 +1512,43 @@ select:focus {
   box-shadow: inset 2px 3px 6px rgba(0, 0, 0, 0.6), inset -2px -2px 5px rgba(255, 255, 255, 0.03);
 }
 
-/* Interactive Neumorphic Buttons */
-.neu-btn {
-  background: rgb(var(--surface-card-rgb));
-  box-shadow: 0 1px 3px rgb(var(--ink-rgb) / 0.04), 0 1px 2px rgb(var(--ink-rgb) / 0.02);
-  border: 1px solid rgb(var(--surface-border));
-  transition: all 0.2s cubic-bezier(0.32, 0.72, 0, 1);
-}
+/* Interactive Neumorphic Buttons (layered so Tailwind bg-* / hover:bg-* utilities override) */
+@layer components {
+  .neu-btn {
+    background: rgb(var(--surface-card-rgb));
+    box-shadow: 0 1px 3px rgb(var(--ink-rgb) / 0.04), 0 1px 2px rgb(var(--ink-rgb) / 0.02);
+    border: 1px solid rgb(var(--surface-border));
+    transition: all 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+  }
 
-.neu-btn:hover {
-  background: rgb(var(--surface-card-rgb));
-  border-color: rgb(var(--primary-rgb));
-  box-shadow: 0 4px 14px -2px rgb(var(--primary-rgb) / 0.12), 0 2px 4px -1px rgb(var(--ink-rgb) / 0.04);
-  transform: translateY(-1px);
-}
+  .neu-btn:hover {
+    border-color: rgb(var(--primary-rgb));
+    box-shadow: 0 4px 14px -2px rgb(var(--primary-rgb) / 0.12), 0 2px 4px -1px rgb(var(--ink-rgb) / 0.04);
+    transform: translateY(-1px);
+  }
 
-.neu-btn:active,
-.neu-btn.active {
-  box-shadow: inset 1px 2px 4px rgb(var(--ink-rgb) / 0.10) !important;
-  transform: translateY(1px);
-}
+  .neu-btn:active,
+  .neu-btn.active {
+    box-shadow: inset 1px 2px 4px rgb(var(--ink-rgb) / 0.10) !important;
+    transform: translateY(1px);
+  }
 
-.dark .neu-btn {
-  background: rgb(var(--surface-dark-subtle-rgb));
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
-  border: 1px solid rgb(var(--surface-border));
-}
+  :where(.dark) .neu-btn {
+    background: rgb(var(--surface-dark-subtle-rgb));
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+    border: 1px solid rgb(var(--surface-border));
+  }
 
-.dark .neu-btn:hover {
-  border-color: rgb(var(--primary-light-rgb));
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-}
+  :where(.dark) .neu-btn:hover {
+    border-color: rgb(var(--primary-light-rgb));
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  }
 
-.dark .neu-btn:active,
-.dark .neu-btn.active {
-  box-shadow: inset 1px 2px 4px rgba(0, 0, 0, 0.5) !important;
-  transform: translateY(1px);
+  :where(.dark) .neu-btn:active,
+  :where(.dark) .neu-btn.active {
+    box-shadow: inset 1px 2px 4px rgba(0, 0, 0, 0.5) !important;
+    transform: translateY(1px);
+  }
 }
 
 /* Primary Button - Theme primary fill / Dark soft-glow tint paired with theme ink */
@@ -3350,4 +3389,284 @@ html.dark .mc-bottom-nav {
   .mc-brand-success-stroke-loop {
     animation: mc-brand-success-stroke-loop 4.4s linear infinite;
   }
+}
+
+/* Caregiver Match BlockMap ripple (opacity-only, shared class, pauses when hidden/closed) */
+@keyframes mc-block-ripple {
+  0%, 100% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 0.3;
+  }
+}
+
+.mc-block-map {
+  position: relative;
+  overflow: hidden;
+  contain: layout style paint;
+}
+
+.mc-block-map-tile {
+  position: absolute;
+  border-radius: 2px;
+  opacity: 1;
+  transition: background-color 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mc-block-map--running .mc-block-map-tile {
+    animation: mc-block-ripple 2.4s ease-in-out var(--ripple-delay, 0s) infinite;
+  }
+
+  .mc-block-map--paused .mc-block-map-tile {
+    animation-play-state: paused;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-block-map--running .mc-block-map-tile,
+  .mc-block-map-tile {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* Caregiver Match offer countdown bar (GPU-composited scaleX, linear) */
+.mc-countdown-bar-fill {
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mc-countdown-bar-fill:not(.mc-countdown-bar-fill--static) {
+    transition: transform 250ms linear;
+    will-change: transform;
+  }
+}
+
+.mc-countdown-bar-fill--static {
+  transition: none;
+  will-change: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-countdown-bar-fill {
+    transition: none;
+    will-change: auto;
+  }
+}
+
+@media (forced-colors: active) {
+  .mc-countdown-bar-fill {
+    background-color: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+/* Calm live indicator dot for the Dual-Pane Triage Rail (opacity-only, opt-in motion) */
+@keyframes mc-triage-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mc-triage-pulse {
+    animation: mc-triage-pulse 2.2s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-triage-pulse {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* Neighborhood Radar sweep & dot pulse (GPU-composited transform, opt-in motion) */
+@keyframes mc-radar-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mc-radar-sweep {
+  background: conic-gradient(
+    from 0deg,
+    rgb(var(--match-search-rgb) / 0.34) 0deg 58deg,
+    rgb(var(--match-search-rgb) / 0.06) 58deg 82deg,
+    transparent 82deg 360deg
+  );
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mc-radar-sweep--running {
+    animation: mc-radar-rotate 3.4s linear infinite;
+  }
+
+  .mc-radar-sweep--paused {
+    animation-play-state: paused;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-radar-sweep--running {
+    animation: none;
+  }
+}
+
+/* ============================================================================
+   Redesigned Auto-Match Neumorphic Surfaces (glow-free, 9-theme + dark aware)
+   ============================================================================ */
+.mc-neu-sheet {
+  background-color: rgb(var(--surface-page));
+  border: 1.5px solid rgba(255, 255, 255, 0.82);
+  box-shadow: 0 8px 24px rgb(var(--ink-rgb) / 0.12);
+}
+
+.dark .mc-neu-sheet {
+  background-color: rgb(var(--surface-dark-card-rgb));
+  border: 1px solid rgb(var(--surface-dark-border-rgb));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+.mc-neu-card {
+  background-color: rgb(var(--surface-card-rgb));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow:
+    5px 5px 12px rgb(var(--ink-rgb) / 0.08),
+    -5px -5px 12px rgba(255, 255, 255, 0.9);
+}
+
+.dark .mc-neu-card {
+  background-color: rgb(var(--surface-dark-subtle-rgb));
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow:
+    4px 4px 10px rgba(0, 0, 0, 0.45),
+    -3px -3px 8px rgba(255, 255, 255, 0.03);
+}
+
+.mc-neu-card-sm {
+  background-color: rgb(var(--surface-card-rgb));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow:
+    3px 3px 8px rgb(var(--ink-rgb) / 0.07),
+    -3px -3px 8px rgba(255, 255, 255, 0.88);
+}
+
+.dark .mc-neu-card-sm {
+  background-color: rgb(var(--surface-dark-subtle-rgb));
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow:
+    3px 3px 8px rgba(0, 0, 0, 0.4),
+    -2px -2px 6px rgba(255, 255, 255, 0.03);
+}
+
+.mc-neu-inset {
+  background-color: rgb(var(--surface-subtle));
+  box-shadow:
+    inset 3px 3px 7px rgb(var(--ink-rgb) / 0.08),
+    inset -3px -3px 7px rgba(255, 255, 255, 0.85);
+}
+
+.dark .mc-neu-inset {
+  background-color: rgb(var(--surface-dark-page-rgb));
+  box-shadow:
+    inset 2px 2px 6px rgba(0, 0, 0, 0.55),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.03);
+}
+
+.mc-neu-selected {
+  background-color: rgb(var(--primary-soft-rgb));
+  border: 1.5px solid rgb(var(--match-primary-rgb));
+  box-shadow:
+    inset 2px 2px 5px rgb(var(--ink-rgb) / 0.07),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.85);
+}
+
+.dark .mc-neu-selected {
+  background-color: rgb(var(--primary-deep-rgb));
+  border: 1.5px solid rgb(var(--match-primary-rgb));
+  box-shadow:
+    inset 2px 2px 5px rgba(0, 0, 0, 0.45),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.04);
+}
+
+.mc-neu-step-active {
+  background-color: rgb(var(--surface-card-rgb));
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    2px 2px 5px rgb(var(--ink-rgb) / 0.08),
+    -2px -2px 5px rgba(255, 255, 255, 0.9);
+}
+
+.dark .mc-neu-step-active {
+  background-color: rgb(var(--surface-dark-card-rgb));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.mc-neu-btn-primary {
+  background-color: rgb(var(--match-primary-rgb));
+  color: rgb(var(--match-on-primary-rgb));
+  box-shadow:
+    3px 4px 8px rgb(var(--ink-rgb) / 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.mc-neu-btn-primary:hover:not(:disabled) {
+  background-color: rgb(var(--match-primary-hover-rgb));
+}
+
+.mc-neu-btn-danger {
+  background-color: #FCE8E6;
+  color: rgb(var(--match-destructive-rgb));
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    3px 3px 8px rgb(var(--ink-rgb) / 0.07),
+    -3px -3px 8px rgba(255, 255, 255, 0.88);
+}
+
+.dark .mc-neu-btn-danger {
+  background-color: #3C1B1A;
+  color: rgb(var(--match-destructive-rgb));
+  border: 1px solid rgba(244, 145, 139, 0.25);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.mc-neu-card-success {
+  background-color: #E1F3EA;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow:
+    4px 4px 10px rgb(var(--ink-rgb) / 0.07),
+    -4px -4px 10px rgba(255, 255, 255, 0.9);
+}
+
+.dark .mc-neu-card-success {
+  background-color: #14301F;
+  border: 1px solid rgba(125, 211, 163, 0.22);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+@keyframes mc-radar-svg-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mc-radar-svg-sweep {
+  animation: mc-radar-svg-spin 3.2s linear infinite;
+}
+
+.mc-radar-svg-sweep--paused {
+  animation-play-state: paused;
 }

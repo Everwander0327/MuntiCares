@@ -121,10 +121,10 @@ const formatVisitTime = (rawTime, locale = 'en-US') => {
 const RequestCard = ({ 
   id, providerId, patientId, provider, providerAvatarUrl, service, date, time, 
   status, location, originalNotes, durationMinutes, onRateProvider, isRated, 
-  onManageRequest, onPreSession, presessionSubmitted, onTrack
+  onManageRequest, onPreSession, presessionSubmitted, onTrack, isHighlighted = false
 }) => {
   const { t, isTagalog, translateService, translateStatus } = useLanguage();
-  const locale = isTagalog ? 'tl-PH' : 'en-US';
+  const locale = isTagalog ? 'fil-PH' : 'en-US';
   const [avatarBroken, setAvatarBroken] = useState(false);
   const statusBadge = getStatusBadge(status, translateStatus);
   const initials = getProviderInitials(provider);
@@ -133,8 +133,11 @@ const RequestCard = ({
 
   return (
     <motion.div
+      id={`request-card-${id}`}
       variants={staggerItem}
-      className="neu-flat rounded-2xl sm:rounded-3xl overflow-hidden flex flex-col justify-between select-text transform-gpu will-change-transform"
+      className={`neu-flat rounded-2xl sm:rounded-3xl overflow-hidden flex flex-col justify-between select-text transform-gpu will-change-transform ${
+        isHighlighted ? 'ring-2 ring-primary/60' : ''
+      }`}
     >
       {/* Upper Content Area */}
       <div className="p-4 sm:p-5 sm:pb-4 space-y-3 sm:space-y-3.5">
@@ -396,8 +399,16 @@ const PatientRequests = () => {
   const [activeTab, setActiveTab] = useState('upcoming'); // 'upcoming' | 'past' | 'all'
   const [filter, setFilter] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
+  const [highlightedRequestId, setHighlightedRequestId] = useState(null);
 
-  useSearchQueryParam(['q', 'tab'], ({ q, tab }) => {
+  useSearchQueryParam(['q', 'tab', 'highlight'], ({ q, tab, highlight }) => {
+    if (highlight) {
+      setHighlightedRequestId(highlight);
+      setFilter('All');
+      setSearchTerm('');
+      setActiveTab(tab && ['upcoming', 'past', 'all'].includes(tab) ? tab : 'upcoming');
+      return;
+    }
     if (q) {
       setSearchTerm(q);
       setFilter('All');
@@ -785,6 +796,7 @@ const PatientRequests = () => {
                 onManageRequest={setSelectedManageReq}
                 onPreSession={setSelectedPreSessionReq}
                 onTrack={setTrackingReq}
+                isHighlighted={Boolean(highlightedRequestId && String(req.id) === String(highlightedRequestId))}
               />
             ))
           ) : (

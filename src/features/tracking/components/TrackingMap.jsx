@@ -11,6 +11,7 @@ import {
 import toast from 'react-hot-toast';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import BasemapControl from './BasemapControl';
 import { BASEMAP_STYLES, STYLE_STREETS, focusOnLocation, overlayPaintColor } from '../mapStyles';
 
@@ -189,7 +190,7 @@ const TrackingMap = forwardRef(function TrackingMap({
   className = '',
 }, ref) {
   const { dark, activeColorTheme } = useTheme();
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const tRef = useRef(t);
   tRef.current = t;
   const [basemap, setBasemap] = useState('streets');
@@ -270,11 +271,13 @@ const TrackingMap = forwardRef(function TrackingMap({
       },
       (err) => {
         setLocatingGps(false);
-        if (err.code === 1) {
-          toast.error(t('tracking.map.permissionDenied'));
-        } else {
-          toast.error(t('tracking.map.locationFailed'));
-        }
+        toast.error(
+          getFriendlyErrorMessage(err, {
+            lang: language,
+            context: 'location',
+            fallbackKey: 'errors.tracking.locationFailed',
+          })
+        );
       },
       { enableHighAccuracy: true, timeout: 12000 }
     );

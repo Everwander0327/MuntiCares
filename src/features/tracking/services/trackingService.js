@@ -1,8 +1,34 @@
 import { supabase } from '@/lib/supabase';
+import { getStoredLanguage, translate } from '@/i18n';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import { startLocationWatch } from './locationSource';
 import { createGpsFilter } from './gpsFilter';
 import { haversine } from './geo';
 import { retryWithBackoff } from './retry';
+
+function toFriendlyTrackingError(
+  error,
+  fallbackKey = 'errors.tracking.locationFailed',
+  lang = getStoredLanguage()
+) {
+  let message;
+  if (error?.code === 'GEO_UNSUPPORTED') {
+    message = translate(lang, 'errors.tracking.geoUnsupported');
+  } else if (error?.code === 'HTTPS_REQUIRED') {
+    message = translate(lang, 'errors.tracking.httpsRequired');
+  } else {
+    message = getFriendlyErrorMessage(error, {
+      lang,
+      context: 'tracking',
+      fallbackKey,
+    });
+  }
+  const friendly = new Error(message);
+  if (error?.code !== undefined) friendly.code = error.code;
+  if (error?.status !== undefined) friendly.status = error.status;
+  if (error?.reason !== undefined) friendly.reason = error.reason;
+  return friendly;
+}
 
 export const TRACKING_STATUS = 'On The Way';
 export const ARRIVAL_RADIUS_M = 50;
@@ -142,7 +168,11 @@ export async function markVisitArrived(requestId, sessionId = null, overrideReas
     return {
       ok: false,
       reason: 'server_error',
-      message: 'Arrival could not be recorded. Check your connection and try again.',
+      message: getFriendlyErrorMessage(error, {
+        lang: getStoredLanguage(),
+        context: 'tracking',
+        fallbackKey: 'errors.tracking.arrivalFailed',
+      }),
     };
   }
   return data;
@@ -150,7 +180,7 @@ export async function markVisitArrived(requestId, sessionId = null, overrideReas
 
 export function formatArrivalFailure(res, language = 'en') {
   const isTl = language === 'tl';
-  if (!res) return isTl ? 'Hindi makumpirma ang lokasyon ng pagdating.' : 'Unable to confirm arrival location.';
+  if (!res) return translate(language, 'tracking.arrivalFail.default');
   switch (res.reason) {
     case 'too_far': {
       const dist = Math.round(res.distance_m || 0);
@@ -186,10 +216,23 @@ export function formatArrivalFailure(res, language = 'en') {
       return isTl
         ? 'Hindi naabot ang kundisyon ng override: kailangang nasa loob ng 150 m sa loob ng kahit 3 minuto.'
         : 'Override conditions not met: must be within 150 m for at least 3 minutes.';
+    case 'not_allowed':
+      return getFriendlyErrorMessage(
+        { code: '42501', message: res.message },
+        { lang: language, context: 'tracking', fallbackKey: 'errors.tracking.arrivalFailed' }
+      );
+    case 'unauthenticated':
+    case 'request_not_found':
+      return getFriendlyErrorMessage(
+        { code: res.reason, message: res.message },
+        { lang: language, context: 'tracking', fallbackKey: 'errors.tracking.arrivalFailed' }
+      );
     default:
-      return res.message || (isTl
-        ? 'Hindi pa naabot ang kundisyon sa pagdating. Lumapit pa sa lokasyon ng pagbisita.'
-        : 'Arrival criteria not met. Please move closer to the visit location.');
+      return getFriendlyErrorMessage(res, {
+        lang: language,
+        context: 'tracking',
+        fallbackKey: 'errors.tracking.arrivalFailed',
+      });
   }
 }
 
@@ -204,11 +247,12 @@ export async function prepareTrackingDestination(requestId) {
     });
     if (error) {
       if (error.code === 'PGRST202' || error.message?.includes('404') || error.message?.includes('not found')) {
-        const { data: req } = await supabase
+        const { data: req, error: reqError } = await supabase
           .from('requests')
           .select('dest_lat, dest_lng, dest_address, dest_source, dest_version')
           .eq('id', requestId)
           .maybeSingle();
+        if (reqError) throw toFriendlyTrackingError(reqError, 'errors.tracking.visitNotFound');
         return toDestination(req);
       }
       throw error;
@@ -216,14 +260,15 @@ export async function prepareTrackingDestination(requestId) {
     return data?.prepared ? toDestination(data) : null;
   } catch (err) {
     if (err?.code === 'PGRST202' || err?.message?.includes('404') || err?.message?.includes('not found')) {
-      const { data: req } = await supabase
+      const { data: req, error: reqError } = await supabase
         .from('requests')
         .select('dest_lat, dest_lng, dest_address, dest_source, dest_version')
         .eq('id', requestId)
         .maybeSingle();
+      if (reqError) throw toFriendlyTrackingError(reqError, 'errors.tracking.visitNotFound');
       return toDestination(req);
     }
-    throw err;
+    throw toFriendlyTrackingError(err, 'errors.tracking.locationFailed');
   }
 }
 
@@ -237,7 +282,7 @@ export async function updateTrackingDestination(requestId, destination) {
     p_address: address,
     p_source: source,
   });
-  if (error) throw error;
+  if (error) throw toFriendlyTrackingError(error, 'errors.tracking.saveDestFailed');
   return toDestination(data);
 }
 
@@ -444,23 +489,27 @@ export async function startPublishing({
       if (error) {
         if (error.code === '42501' || error.message?.includes('Not allowed') || error.message?.includes('Not authenticated')) {
           await stop('not_allowed');
-          onError?.(new Error('You are not authorized to track this visit.'));
+          onError?.(toFriendlyTrackingError(error, 'errors.generic.permissionDenied'));
           return;
         }
         if (error.code === 'P0002') {
           await stop('not_found');
-          onError?.(new Error('Visit request not found.'));
+          onError?.(toFriendlyTrackingError(error, 'errors.tracking.visitNotFound'));
           return;
         }
         throw error;
       }
 
       if (data?.error === 'session_active_elsewhere') {
-        onSessionConflict?.({
+        const conflictErr = toFriendlyTrackingError({
+          code: 'session_active_elsewhere',
           message: data.message,
+        });
+        onSessionConflict?.({
+          message: conflictErr.message,
           lastSeenAt: data.last_seen_at ? new Date(data.last_seen_at).getTime() : Date.now(),
         });
-        onError?.(new Error('Tracking is active on another device.'));
+        onError?.(conflictErr);
         return;
       }
 
@@ -483,7 +532,7 @@ export async function startPublishing({
       // A session could not be established after retrying; stop cleanly so the
       // publisher never broadcasts/persists locations the database would reject.
       await stop('session_failed');
-      onError?.(err instanceof Error ? err : new Error('Unable to start live tracking session. Please try again.'));
+      onError?.(toFriendlyTrackingError(err, 'errors.tracking.locationFailed'));
     }
   };
 
@@ -502,7 +551,7 @@ export async function startPublishing({
 
   const subStatus = await waitForSubscription(channel);
   if (subStatus !== 'SUBSCRIBED' && !stopped) {
-    onError?.(new Error('Live sync is reconnecting; your location is still being saved securely.'));
+    onError?.(new Error(translate(getStoredLanguage(), 'errors.tracking.reconnecting')));
   }
 
   const heartbeat = async () => {
@@ -529,7 +578,7 @@ export async function startPublishing({
           await stop('ended');
           return;
         }
-        onError?.(new Error('Live tracking heartbeat failed. Retrying…'));
+        onError?.(toFriendlyTrackingError(error, 'errors.tracking.reconnecting'));
         return;
       }
 
@@ -549,10 +598,10 @@ export async function startPublishing({
 
         // Session was superseded by another device. Do not auto-reclaim!
         await stop('session_active_elsewhere');
-        onError?.(new Error('Tracking moved to another device.'));
+        onError?.(toFriendlyTrackingError({ code: 'session_active_elsewhere' }));
       }
     } catch (err) {
-      onError?.(err instanceof Error ? err : new Error('Tracking heartbeat failed.'));
+      onError?.(toFriendlyTrackingError(err, 'errors.tracking.reconnecting'));
     }
   };
 
@@ -629,12 +678,12 @@ export async function startPublishing({
   try {
     stopWatch = await startLocationWatch(
       handleFix,
-      (err) => (onGpsError || onError)?.(err)
+      (err) => (onGpsError || onError)?.(toFriendlyTrackingError(err, 'errors.tracking.locationFailed'))
     );
   } catch (err) {
     await stop('gps_start_failed');
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
-    throw err;
+    throw toFriendlyTrackingError(err, 'errors.tracking.locationFailed');
   }
 
   if (stopped) {
@@ -747,7 +796,7 @@ export function subscribeToProvider(requestId, listener = {}) {
 
         if (!entry.alive) return;
         if (locationRes.error) {
-          broadcast((l) => l.onError?.(locationRes.error));
+          broadcast((l) => l.onError?.(toFriendlyTrackingError(locationRes.error, 'errors.tracking.reconnecting')));
         } else if (locationRes.data) {
           acceptLocation(locationRes.data);
         }
@@ -755,7 +804,9 @@ export function subscribeToProvider(requestId, listener = {}) {
           acceptSession(sessionRes.data);
         }
       } catch (err) {
-        if (entry.alive) broadcast((l) => l.onError?.(err));
+        if (entry.alive) {
+          broadcast((l) => l.onError?.(toFriendlyTrackingError(err, 'errors.tracking.reconnecting')));
+        }
       }
     };
 

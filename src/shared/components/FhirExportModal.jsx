@@ -25,9 +25,10 @@ import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { validateFhirBundle } from '@/lib/fhirValidator';
+import { formatValidationError } from '@/lib/errorMessages';
 
 const FhirExportModal = ({ open, onClose, bundle, patientName, loading = false }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const prefersReducedMotion = useReducedMotion();
   const [copied, setCopied] = useState(false);
   const [validationExpanded, setValidationExpanded] = useState(false);
@@ -370,7 +371,7 @@ const FhirExportModal = ({ open, onClose, bundle, patientName, loading = false }
                                   key={`err-${idx}`}
                                   className="text-danger dark:text-danger-dark font-medium break-words"
                                 >
-                                  <span className="font-mono font-bold">{err.path}</span>: {err.message}
+                                  {formatValidationError(err, language)}
                                 </li>
                               ))}
                               {validation.warnings.map((warn, idx) => (
@@ -378,7 +379,7 @@ const FhirExportModal = ({ open, onClose, bundle, patientName, loading = false }
                                   key={`warn-${idx}`}
                                   className="text-warning dark:text-warning-dark font-medium break-words"
                                 >
-                                  <span className="font-mono font-bold">{warn.path}</span>: {warn.message}
+                                  {formatValidationError(warn, language)}
                                 </li>
                               ))}
                             </ul>

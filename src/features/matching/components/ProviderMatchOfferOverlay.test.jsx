@@ -66,7 +66,10 @@ vi.mock('@/contexts/AuthContext', () => ({
 }));
 vi.mock('@/contexts/LanguageContext', () => ({
   useLanguage: () => ({
-    t: (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key),
+    t: (key, vars) => {
+      if (key === 'provider.matching.timeRangeTo') return 'to';
+      return vars ? `${key}:${JSON.stringify(vars)}` : key;
+    },
     isTagalog: false,
     translateService: (s) => s,
   }),
@@ -119,10 +122,14 @@ describe('ProviderMatchOfferOverlay', () => {
 
     expect(await screen.findByTestId('match-offer-overlay')).toBeInTheDocument();
     expect(screen.getByText('Nursing Care')).toBeInTheDocument();
-    expect(screen.getByText('Ayala Alabang')).toBeInTheDocument();
+    expect(screen.getByTestId('match-offer-details')).toHaveTextContent(
+      'provider.matching.whereDistanceAway:{"area":"Ayala Alabang","km":"1.4"}'
+    );
     expect(screen.getByTestId('match-offer-countdown')).toBeInTheDocument();
 
     const acceptBtn = screen.getByTestId('match-offer-accept');
+    expect(acceptBtn.className).toContain('h-14');
+    expect(acceptBtn).toHaveTextContent('provider.matching.acceptVisitBtn');
     // Double-tap accept -> only one RPC call sent
     fireEvent.click(acceptBtn);
     fireEvent.click(acceptBtn);
@@ -177,7 +184,7 @@ describe('ProviderMatchOfferOverlay', () => {
     });
   });
 
-  it('uses z-overlay, locks body scroll, focuses Accept, blocks Escape, announces via aria-live, shows queue count, solid ping dot, and same-barangay copy under 0.5 km', async () => {
+  it('uses z-overlay, locks body scroll on mobile, focuses heading safely instead of Accept, blocks Escape, announces via aria-live, shows queue count, auto-offline rule, and supports Peek schedule', async () => {
     const first = { ...liveOffer(), id: 'offer-q1', distance_km: 0.0, expires_at: new Date(Date.now() + 12_000).toISOString() };
     const second = { ...liveOffer(), id: 'offer-q2', distance_km: 2.3, expires_at: new Date(Date.now() + 50_000).toISOString() };
     supabaseState.pendingOffers.data = [first, second];
@@ -196,9 +203,16 @@ describe('ProviderMatchOfferOverlay', () => {
     expect(describedById).toBeTruthy();
     expect(document.getElementById(describedById)?.textContent).toContain('provider.matching.offerSrDescription');
 
-    // Initial focus lands on Accept
+    // Initial focus lands safely on the dialog heading — NEVER on the committing Accept button
+    const heading = screen.getByTestId('match-offer-heading');
     const acceptBtn = screen.getByTestId('match-offer-accept');
-    await waitFor(() => expect(document.activeElement).toBe(acceptBtn));
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(document.activeElement).not.toBe(acceptBtn);
+
+    // Auto-offline rule note is surfaced upfront in the offer footer
+    expect(screen.getByTestId('match-offer-auto-offline-note')).toHaveTextContent(
+      'provider.matching.autoOfflineRuleNote'
+    );
 
     // Escape is a no-op: neither accepts nor dismisses
     fireEvent.keyDown(overlay, { key: 'Escape' });
@@ -213,12 +227,91 @@ describe('ProviderMatchOfferOverlay', () => {
     expect(liveRegion).toHaveAttribute('aria-live', 'assertive');
     expect(liveRegion.textContent).toContain('provider.matching.offerArrivalAnnouncement');
 
-    // Progress bar uses scaleX transform (not width)
+    // Progress bar uses scaleX transform (not width) with theme-aware destructive color at <= 15s
     const bar = screen.getByTestId('match-offer-progress');
+    expect(bar.className).toContain('bg-match-destructive');
+    expect(bar.className).toContain('mc-countdown-bar-fill');
     expect(bar.style.transform).toMatch(/^scaleX\(/);
 
-    // Solid inner ping dot + same-barangay copy when distance_km < 0.5
-    expect(screen.getByTestId('match-offer-ping-dot')).toBeInTheDocument();
-    expect(screen.getByTestId('match-offer-distance')).toHaveTextContent('provider.matching.distanceSameBarangay');
+    // Peek schedule collapses the offer to a live-countdown pill and releases scroll lock
+    fireEvent.click(screen.getByTestId('match-offer-peek-schedule'));
+    const peekPill = await screen.findByTestId('match-offer-peek-pill');
+    expect(peekPill).toBeInTheDocument();
+    expect(screen.getByTestId('match-offer-peek-countdown')).toBeInTheDocument();
+    expect(document.body.classList.contains('modal-open')).toBe(false);
+
+    // Clicking the pill restores the full offer card
+    fireEvent.click(peekPill.querySelector('button'));
+    expect(await screen.findByTestId('match-offer-overlay')).toBeInTheDocument();
+  });
+
+  it('omits full-screen dimming backdrop and body scroll lock on desktop viewports so providers can read their schedule', async () => {
+    const prevMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query) => ({
+      matches: query.includes('min-width: 1024px'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      supabaseState.pendingOffers.data = [liveOffer()];
+      render(
+        <MemoryRouter>
+          <ProviderMatchOfferOverlay />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByTestId('match-offer-overlay')).toBeInTheDocument();
+      expect(screen.queryByTestId('match-offer-backdrop')).not.toBeInTheDocument();
+      expect(document.body.classList.contains('modal-open')).toBe(false);
+    } finally {
+      window.matchMedia = prevMatchMedia;
+    }
+  });
+
+  it('uses same-barangay wording when distance_km < 0.5, computes scaleX from real expires_at after refresh, and preserves error mapping', async () => {
+    const now = Date.now();
+    const closeOffer = {
+      ...liveOffer(),
+      id: 'offer-near',
+      approximate_area: 'Cupang',
+      distance_km: 0.0,
+      created_at: new Date(now - 30_000).toISOString(),
+      expires_at: new Date(now + 30_000).toISOString(),
+    };
+    supabaseState.pendingOffers.data = [closeOffer];
+    supabaseState.rpc.mockResolvedValue({ data: { ok: false, error: 'slot_conflict' }, error: null });
+
+    render(
+      <MemoryRouter>
+        <ProviderMatchOfferOverlay />
+      </MemoryRouter>
+    );
+
+    const details = await screen.findByTestId('match-offer-details');
+    expect(details).toHaveTextContent('provider.matching.whereSameBarangay:{"area":"Cupang"}');
+    expect(details.textContent).not.toContain('0.0');
+    expect(screen.getByTestId('match-offer-address-note')).toHaveTextContent(
+      'provider.matching.fullAddressAfterAcceptNote'
+    );
+
+    // Remaining ratio reflects half-elapsed 60s window (~0.5, not hardcoded 1.0)
+    const bar = screen.getByTestId('match-offer-progress');
+    const ratioMatch = bar.style.transform.match(/^scaleX\(([0-9.]+)\)$/);
+    expect(ratioMatch).not.toBeNull();
+    const ratio = Number(ratioMatch[1]);
+    expect(ratio).toBeGreaterThan(0.35);
+    expect(ratio).toBeLessThan(0.65);
+
+    // Error mapping toast fires on slot_conflict
+    fireEvent.click(screen.getByTestId('match-offer-accept'));
+    await waitFor(() => {
+      expect(toastMock.error).toHaveBeenCalledWith('provider.matching.offerSlotConflictToast');
+    });
   });
 });

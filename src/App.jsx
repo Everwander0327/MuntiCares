@@ -7,6 +7,7 @@ import { unlockAudio } from '@/lib/audio';
 
 import { useAuth } from '@/contexts/AuthContext';
 import { CallProvider } from '@/contexts/CallContext';
+import { PatientMatchProvider } from '@/features/matching/contexts/PatientMatchContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { isPortalPath } from '@/i18n';
 import { IncomingCallOverlay } from '@/features/chat';
@@ -22,6 +23,7 @@ import { SkeletonPage } from '@/shared/ui';
 const ProviderTrackingManager = lazy(() => import('@/features/tracking/components/ProviderTrackingManager'));
 const PatientTrackingMonitor = lazy(() => import('@/features/tracking/components/PatientTrackingMonitor'));
 const ProviderMatchOfferOverlay = lazy(() => import('@/features/matching/components/ProviderMatchOfferOverlay'));
+const PatientMatchPanel = lazy(() => import('@/features/matching/components/PatientMatchPanel'));
 
 // Pages (eager — critical path)
 import { LandingPage } from '@/features/landing';
@@ -93,6 +95,7 @@ function AppContent() {
   return (
     <MotionConfig reducedMotion="user">
       <CallProvider>
+      <PatientMatchProvider>
       <IncomingCallOverlay />
       <SeoManager />
       <AnimatePresence mode="wait">
@@ -159,13 +162,14 @@ function AppContent() {
       {user?.role === 'provider' && <Suspense fallback={null}><ProviderTrackingManager /></Suspense>}
       {user?.role === 'provider' && <Suspense fallback={null}><ProviderMatchOfferOverlay /></Suspense>}
       {user?.role === 'patient' && <Suspense fallback={null}><PatientTrackingMonitor /></Suspense>}
+      {user?.role === 'patient' && <Suspense fallback={null}><PatientMatchPanel /></Suspense>}
       <Toaster
-        position="top-center"
+        position="top-right"
         gutter={8}
         containerStyle={{
           top: 'max(0.75rem, env(safe-area-inset-top, 12px))',
-          left: 0,
-          right: 0,
+          right: 'max(0.75rem, env(safe-area-inset-right, 12px))',
+          left: 'max(0.75rem, env(safe-area-inset-left, 12px))',
           zIndex: 'var(--z-toast)',
           pointerEvents: 'none',
         }}
@@ -176,6 +180,7 @@ function AppContent() {
       >
         {(t) => <NeumorphicToast t={t} />}
       </Toaster>
+      </PatientMatchProvider>
       </CallProvider>
     </MotionConfig>
   );

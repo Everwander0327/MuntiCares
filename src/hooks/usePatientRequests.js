@@ -2,39 +2,61 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { playToastSound } from '../lib/audio';
+import { useLanguage } from '../contexts/LanguageContext';
 import { formatRequestRow, mergeRequestRow } from './patientRequestRows';
 
 const LAST_NOTIFIED_STATUS = new Map();
 
-function notifyPatientStatusChange(reqId, prevStatus, nextStatus, providerName) {
+function notifyPatientStatusChange(reqId, prevStatus, nextStatus, providerName, language = 'en') {
   if (!nextStatus || prevStatus === nextStatus) return;
   const key = `${reqId}:${nextStatus}`;
   if (LAST_NOTIFIED_STATUS.get(reqId) === key) return;
   LAST_NOTIFIED_STATUS.set(reqId, key);
 
-  const name = providerName && providerName !== 'Unknown' ? providerName : 'Your provider';
+  const isTl = language === 'tl';
+  const name = providerName && providerName !== 'Unknown' ? providerName : (isTl ? 'Ang iyong provider' : 'Your provider');
   const toastOpts = { id: `req-status-${reqId}-${nextStatus}`, duration: 5000 };
 
   if (nextStatus === 'Accepted') {
     playToastSound('success');
-    toast.success(`${name} accepted your home care visit!`, toastOpts);
+    toast.success(
+      isTl ? `Tinanggap ni ${name} ang iyong home care visit!` : `${name} accepted your home care visit!`,
+      toastOpts
+    );
   } else if (nextStatus === 'On The Way') {
     playToastSound('success');
-    toast.success(`${name} is now On Route! Tap "Track Live" to follow on the map.`, toastOpts);
+    toast.success(
+      isTl
+        ? `Papunta na si ${name}! Pindutin ang "Subaybayan nang Live" para makita sa mapa.`
+        : `${name} is now On Route! Tap "Track Live" to follow on the map.`,
+      toastOpts
+    );
   } else if (nextStatus === 'Arrived') {
     playToastSound('success');
-    toast.success(`${name} has arrived at your location!`, toastOpts);
+    toast.success(
+      isTl ? `Dumating na si ${name} sa iyong lokasyon!` : `${name} has arrived at your location!`,
+      toastOpts
+    );
   } else if (nextStatus === 'Completed') {
     playToastSound('success');
-    toast.success(`Home care visit with ${name} is now completed.`, toastOpts);
+    toast.success(
+      isTl ? `Tapos na ang home care visit kasama si ${name}.` : `Home care visit with ${name} is now completed.`,
+      toastOpts
+    );
   } else if (nextStatus === 'Rejected') {
     playToastSound('error');
-    toast.error(`${name} could not accommodate the request.`, toastOpts);
+    toast.error(
+      isTl ? `Hindi natanggap ni ${name} ang iyong request.` : `${name} could not accommodate the request.`,
+      toastOpts
+    );
   }
 }
 
 // Hook to fetch patient requests joined with provider info and subscribe to realtime updates.
 export default function usePatientRequests(patientId) {
+  const { language } = useLanguage();
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const channelRef = useRef(null);
@@ -117,7 +139,7 @@ export default function usePatientRequests(patientId) {
               (exists.provider && exists.provider !== 'Unknown' ? exists.provider : 'Unknown');
 
             if (newRow.status && newRow.status !== exists.status) {
-              notifyPatientStatusChange(newRow.id, exists.status, newRow.status, resolvedProvider);
+              notifyPatientStatusChange(newRow.id, exists.status, newRow.status, resolvedProvider, languageRef.current);
             }
 
             // Preserve joined provider fields (full_name, avatar_url, location) since

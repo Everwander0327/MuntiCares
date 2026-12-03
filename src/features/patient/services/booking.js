@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { slotsOverlap } from '@/lib/localDate';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 
 export async function getProviderBusyBookingSlots({ providerId, date }) {
   const { data, error } = await supabase.rpc('get_provider_busy_booking_slots', {
@@ -69,12 +70,20 @@ export async function bookVisitWithConsent({ providerId, values, durationMinutes
   });
   if (error) {
     if (error.code === '23P01') {
-      throw new Error('This time slot was just taken. Please choose another time.');
+      const slotError = new Error(getFriendlyErrorMessage(error, { context: 'booking' }));
+      slotError.code = error.code;
+      slotError.cause = error;
+      throw slotError;
     }
     throw error;
   }
   if (typeof requestId !== 'string' || !requestId) {
-    throw new Error('Booking did not return a request ID');
+    throw new Error(
+      getFriendlyErrorMessage(
+        { message: 'Booking did not return a request ID' },
+        { context: 'booking' }
+      )
+    );
   }
   return requestId;
 }

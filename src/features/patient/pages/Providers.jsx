@@ -33,7 +33,6 @@ import { EmptyState, Sheet, SheetContent, SheetTitle, SheetDescription, BrandSuc
 import { ReviewCard } from '@/shared/components';
 import { usePresence } from '@/contexts/PresenceContext';
 import { VisitDestinationModal } from '@/features/tracking/components';
-import AutoMatchModal from '@/features/matching/components/AutoMatchModal';
 import { ensurePatientCoords } from '@/features/tracking/services/geocoding';
 import {
   bookVisitWithConsent,
@@ -51,6 +50,11 @@ import {
   getBookableDateOptions,
 } from '@/lib/localDate';
 import { getServiceDurationMinutes, getServiceSlotsCount } from '@/config/constants';
+import {
+  getFriendlyErrorMessage,
+  isSlotConflictError,
+  isActiveBookingConflictError,
+} from '@/lib/errorMessages';
 import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 
@@ -136,7 +140,7 @@ const ProvidersDirectorySkeleton = () => (
 
 const PatientProviders = () => {
   const { isUserOnline } = usePresence();
-  const { t, isTagalog, translateService, translateStatus } = useLanguage();
+  const { t, language, isTagalog, translateService, translateStatus } = useLanguage();
   const locale = isTagalog ? 'tl-PH' : 'en-US';
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -203,8 +207,6 @@ const PatientProviders = () => {
   const [patientHome, setPatientHome] = useState(null);
   const [visitDestination, setVisitDestination] = useState(null);
   const [destinationModalOpen, setDestinationModalOpen] = useState(false);
-  const [autoMatchOpen, setAutoMatchOpen] = useState(false);
-  const [hasActiveAutoMatch, setHasActiveAutoMatch] = useState(false);
   const [showCustomDatePicker, setShowCustomDatePicker] = useState(false);
   const [slotPeriod, setSlotPeriod] = useState('am');
   const watchedDate = watch('date');
@@ -562,8 +564,8 @@ const PatientProviders = () => {
     }
   }, [selectedProvider, availableSlots, watchedTime, loadingSlots, bookingStep, setValue, t]);
 
-  // Toggle body class when modals open to hide bottom nav
-  useBodyScrollLock(Boolean(selectedProvider || viewingProvider || autoMatchOpen));
+  // Toggle body class when modals open to hide bottom nav (AutoMatchModal manages its own mobile-only lock)
+  useBodyScrollLock(Boolean(selectedProvider || viewingProvider));
 
   const allSpecialties = useMemo(() => {
     const set = new Set();
@@ -819,8 +821,20 @@ const PatientProviders = () => {
         });
       } catch (reqError) {
         // Database constraints remain authoritative for concurrent bookings.
-        if (reqError.code === '23505' || reqError.code === '23P01') {
+        if (isSlotConflictError(reqError)) {
           toast.error(t('patient.providers.slotTakenConcurrent'));
+          setBookingLoading(false);
+          setBookingStep('form');
+          return;
+        }
+        if (isActiveBookingConflictError(reqError) || reqError?.code === '23505') {
+          toast.error(
+            getFriendlyErrorMessage(reqError, {
+              lang: language,
+              context: 'booking',
+              fallbackKey: 'patient.providers.slotTakenConcurrent',
+            })
+          );
           setBookingLoading(false);
           setBookingStep('form');
           return;
@@ -856,7 +870,13 @@ const PatientProviders = () => {
       }
     } catch (err) {
       console.error('Error sending request:', err);
-      toast.error(err.message || t('patient.providers.bookingErrorToast'));
+      toast.error(
+        getFriendlyErrorMessage(err, {
+          lang: language,
+          context: 'booking',
+          fallbackKey: 'patient.providers.bookingErrorToast',
+        })
+      );
       setBookingStep('form');
     } finally {
       setBookingLoading(false);
@@ -894,18 +914,6 @@ const PatientProviders = () => {
                 {t('patient.providers.pageSubtitle')}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setAutoMatchOpen(true)}
-              data-testid="find-caregiver-btn"
-              className="neu-btn-primary min-h-[2.875rem] px-4 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold shadow-card inline-flex items-center justify-center shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
-            >
-              <span>
-                {hasActiveAutoMatch
-                  ? t('patient.autoMatch.resumeCtaBtn')
-                  : t('patient.autoMatch.ctaBtn')}
-              </span>
-            </button>
           </div>
 
           {/* Control Surface: Search Input + Specialty & Sort Controls */}
@@ -2791,15 +2799,6 @@ const PatientProviders = () => {
           )}
         </SheetContent>
       </Sheet>
-
-      <AutoMatchModal
-        isOpen={autoMatchOpen}
-        onClose={() => setAutoMatchOpen(false)}
-        patientHome={patientHome}
-        visitDestination={visitDestination}
-        onOpenDestinationModal={() => setDestinationModalOpen(true)}
-        onActiveSearchChange={setHasActiveAutoMatch}
-      />
 
       <VisitDestinationModal
         isOpen={destinationModalOpen}

@@ -103,8 +103,8 @@ const _StatItem = ({ label, value, icon, iconColor }) => {
 
 const _STATUS_FLOW = {
   Accepted: { next: 'On The Way', icon: <NavigationArrow className="w-4 h-4" />, label: 'Start Travel (On The Way)', color: 'neu-btn-primary text-white' },
-  'On The Way': { next: 'Arrived', icon: <House className="w-4 h-4" />, label: 'Mark Arrived on Site', color: 'neu-btn bg-amber-500 text-white hover:bg-amber-600' },
-  Arrived: { next: 'Completed', icon: <CheckCircle className="w-4 h-4" />, label: 'Complete Home Visit', color: 'neu-btn bg-emerald-600 text-white hover:bg-emerald-700' },
+  'On The Way': { next: 'Arrived', icon: <House className="w-4 h-4" />, label: 'Mark Arrived on Site', color: 'bg-amber-500 text-white hover:bg-amber-600' },
+  Arrived: { next: 'Completed', icon: <CheckCircle className="w-4 h-4" />, label: 'Complete Home Visit', color: 'bg-emerald-600 text-white hover:bg-emerald-700' },
 };
 
 const getStatusBadge = (status, rawStatus, translateStatus) => {

@@ -1,11 +1,18 @@
+import { getFriendlyErrorMessage } from './errorMessages';
+
 export const needsAccountSetup = (user) => user?.setup_pending === true;
 export async function verifySignupCode(auth, email, code) {
-  if (!/^\d{6}$/.test(code)) throw new Error('Enter the 6-digit code from your email.');
+  if (!/^\d{6}$/.test(code)) throw new Error(getFriendlyErrorMessage('Enter the 6-digit code from your email.', { context: 'setup' }));
   const { error } = await auth.verifyOtp({ email, token: code, type: 'email' });
-  if (error) throw new Error('Invalid or expired code. Please retry or request a new code.');
+  if (error) {
+    throw Object.assign(
+      new Error(getFriendlyErrorMessage(error, { context: 'setup', fallbackKey: 'auth.errors.setupCodeInvalid' })),
+      { code: error.code }
+    );
+  }
 }
 export function setupSessionError() {
-  return Object.assign(new Error('Your session expired. Sign in again to continue setup.'), { code: 'setup_session_expired' });
+  return Object.assign(new Error(getFriendlyErrorMessage({ code: 'setup_session_expired' }, { context: 'setup' })), { code: 'setup_session_expired' });
 }
 export async function setupAction(client, action, values = {}) {
   const { data: current, error: sessionError } = await client.auth.getSession();
@@ -13,11 +20,22 @@ export async function setupAction(client, action, values = {}) {
   const { data, error } = await client.functions.invoke('account-setup', { body: { action, ...values }, headers: { Authorization: `Bearer ${current.session.access_token}` } });
   if (error) {
     if (error.context?.status === 401) throw setupSessionError();
-    let message = 'Unable to complete setup. Please retry.';
-    try { message = (await error.context.json()).error || message; } catch { /* no JSON response */ }
+    let payloadError = '';
+    try { payloadError = (await error.context.json()).error || ''; } catch { /* no JSON response */ }
+    const message = getFriendlyErrorMessage(
+      { message: payloadError || error.message, status: error.context?.status, code: error.code },
+      { context: 'setup', fallbackKey: 'auth.errors.setupFailed' }
+    );
     throw new Error(message);
   }
-  if (!data?.ok) throw new Error(data?.error || 'Setup could not be completed.');
+  if (!data?.ok) {
+    throw new Error(
+      getFriendlyErrorMessage(
+        { message: data?.error, code: data?.code },
+        { context: 'setup', fallbackKey: 'auth.errors.setupFailed' }
+      )
+    );
+  }
   if (data.session) {
     const { error: replacementError } = await client.auth.setSession(data.session);
     if (replacementError) throw setupSessionError();

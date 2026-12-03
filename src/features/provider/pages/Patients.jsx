@@ -14,7 +14,6 @@ import {
   X,
   Check,
   CheckCircle,
-  SpinnerGap,
 } from '@phosphor-icons/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
@@ -23,6 +22,8 @@ import { supabase } from '@/lib/supabase';
 import { SkeletonPage, EmptyState } from '@/shared/ui';
 import { Link } from 'react-router-dom';
 import PatientRecordModal from '../components/PatientRecordModal';
+import CompleteVisitNotesModal from '../components/CompleteVisitNotesModal';
+import { useProviderVerification } from '../lib/useProviderVerification';
 import toast from 'react-hot-toast';
 
 const staggerContainer = {
@@ -69,15 +70,18 @@ const ProviderPatients = () => {
 
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [updatingId, setUpdatingId] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   
   // Modal State
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [completingVisit, setCompletingVisit] = useState(null);
+  const completeTriggerRef = useRef(null);
   
   const { user } = useAuth();
   const { t, formatDate, translateService, translateStatus } = useLanguage();
+  const verification = useProviderVerification();
+  const isVerifiedProvider = verification.isApproved;
 
   useEffect(() => {
     const fetchPatients = async () => {
@@ -188,34 +192,26 @@ const ProviderPatients = () => {
     else window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleMarkCompleted = async (requestId, patientName) => {
-    if (!window.confirm(t('provider.patients.completeConfirm', { patient: patientName }))) return;
-    
-    setUpdatingId(requestId);
-    try {
-      const { data: updated, error } = await supabase
-        .from('requests')
-        .update({ status: 'Completed' })
-        .eq('id', requestId)
-        .in('status', ['On The Way', 'Arrived'])
-        .select('id');
-
-      if (error) throw error;
-      if (!updated?.length) {
-        toast.error(t('provider.patients.cannotCompleteHere'));
-        return;
-      }
-
-      setPatients(prev => prev.map(p => 
-        p.requestId === requestId ? { ...p, status: 'Completed', rawStatus: 'Completed' } : p
-      ));
-      toast.success(t('provider.patients.markedCompleted', { patient: patientName }));
-    } catch (err) {
-      console.error('Error updating status:', err);
-      toast.error(t('provider.patients.markCompletedFailed'));
-    } finally {
-      setUpdatingId(null);
+  const handleMarkCompleted = (patientRow, triggerEl = null) => {
+    if (!isVerifiedProvider) {
+      toast.error(t('provider.verification.actionLockedToast'));
+      return;
     }
+    if (!['On The Way', 'Arrived'].includes(patientRow.rawStatus)) {
+      toast.error(t('provider.patients.cannotCompleteHere'));
+      return;
+    }
+    completeTriggerRef.current = triggerEl;
+    setCompletingVisit({
+      id: patientRow.requestId,
+      patientId: patientRow.patientId,
+      patientName: patientRow.name || t('provider.patients.unknownPatient'),
+      patientAvatar: patientRow.avatarUrl,
+      service: patientRow.service,
+      rawDate: patientRow.rawDate,
+      timeLabel: patientRow.time,
+      status: patientRow.rawStatus,
+    });
   };
 
   const recordTriggerRef = useRef(null);
@@ -582,16 +578,12 @@ const ProviderPatients = () => {
                           {p.status === 'Active' && (
                             <button
                               type="button"
-                              disabled={updatingId === p.requestId}
-                              onClick={() => handleMarkCompleted(p.requestId, p.name || t('provider.patients.unknownPatient'))}
-                              className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-all flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer disabled:opacity-50 shrink-0"
-                              title={t('provider.patients.completeTooltip')}
+                              disabled={!isVerifiedProvider}
+                              onClick={(e) => handleMarkCompleted(p, e.currentTarget)}
+                              className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-all flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                              title={!isVerifiedProvider ? t('provider.verification.lockedActionLabel') : t('provider.patients.completeTooltip')}
                             >
-                              {updatingId === p.requestId ? (
-                                <><SpinnerGap className="w-3.5 h-3.5 animate-spin" /> {t('provider.patients.completing')}</>
-                              ) : (
-                                <><CheckCircle className="w-3.5 h-3.5" /> <span>{t('provider.patients.completeBtn')}</span></>
-                              )}
+                              <CheckCircle className="w-3.5 h-3.5" /> <span>{t('provider.patients.completeBtn')}</span>
                             </button>
                           )}
                         </div>
@@ -669,6 +661,19 @@ const ProviderPatients = () => {
           triggerRef={recordTriggerRef}
         />
       )}
+
+      {/* Pre-Completion Clinical Notes Gate Modal */}
+      <CompleteVisitNotesModal
+        isOpen={Boolean(completingVisit)}
+        onClose={() => setCompletingVisit(null)}
+        visit={completingVisit}
+        triggerRef={completeTriggerRef}
+        onCompleted={(visitId) => {
+          setPatients(prev => prev.map(p => (
+            p.requestId === visitId ? { ...p, status: 'Completed', rawStatus: 'Completed' } : p
+          )));
+        }}
+      />
     </DashboardLayout>
   );
 };

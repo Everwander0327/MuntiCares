@@ -1,164 +1,235 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Broadcast, WarningCircle } from '@phosphor-icons/react';
-import toast from 'react-hot-toast';
-import { useAuth } from '@/contexts/AuthContext';
+import { useId, useState } from 'react';
+import { Broadcast, CaretRight, Check, X } from '@phosphor-icons/react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useLanguage } from '@/contexts/LanguageContext';
-import {
-  getProviderOnlineStatus,
-  setProviderOnline,
-  heartbeatProviderPresence,
-} from '../services/matchingService';
+import { useOptionalTheme } from '@/contexts/ThemeContext';
+import { useProviderOnlineStatus } from '../hooks/useProviderOnlineStatus';
 
-const HEARTBEAT_INTERVAL_MS = 60_000;
+export function ProviderPresenceBadge({ online, size = 'md', className = '' }) {
+  const sizeStyles =
+    size === 'xs'
+      ? { box: 'w-3 h-3', icon: 'w-2 h-2', border: 'border-[1.5px]' }
+      : size === 'sm'
+        ? { box: 'w-3.5 h-3.5', icon: 'w-2 h-2', border: 'border-[1.5px]' }
+        : { box: 'w-4 h-4', icon: 'w-2.5 h-2.5', border: 'border-[1.75px]' };
 
-export default function ProviderOnlineToggle() {
-  const { user } = useAuth();
-  const { t } = useLanguage();
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [isOnline, setIsOnline] = useState(false);
-  const [isEligible, setIsEligible] = useState(false);
-  const lastNotifiedOfflineAtRef = useRef(null);
-  const tRef = useRef(t);
-  tRef.current = t;
-
-  const notifyAutoOffline = useCallback((autoOfflinedAt, reason) => {
-    if (!autoOfflinedAt || lastNotifiedOfflineAtRef.current === autoOfflinedAt) return;
-    lastNotifiedOfflineAtRef.current = autoOfflinedAt;
-    const msg =
-      reason === 'missed_offers'
-        ? tRef.current('provider.matching.autoOfflineMissedToast')
-        : tRef.current('provider.matching.autoOfflineInactivityToast');
-    toast(msg, {
-      icon: <WarningCircle className="w-4 h-4 text-warning dark:text-warning-dark shrink-0" weight="fill" aria-hidden="true" />,
-      duration: 6000,
-    });
-  }, []);
-
-  const syncStatus = useCallback(async () => {
-    if (!user?.id || user?.role !== 'provider') return;
-    try {
-      const row = await getProviderOnlineStatus(user.id);
-      if (!row) return;
-      setIsOnline(Boolean(row.is_online));
-      setIsEligible(Boolean(row.is_approved) && row.professional_id_status === 'verified');
-      if (!row.is_online && row.auto_offlined_at) {
-        notifyAutoOffline(row.auto_offlined_at, row.auto_offline_reason);
-      }
-    } catch {
-      // Non-blocking: keep previous state until next sync
-    } finally {
-      setLoading(false);
-    }
-  }, [user?.id, user?.role, notifyAutoOffline]);
-
-  useEffect(() => {
-    syncStatus();
-  }, [syncStatus]);
-
-  // Keep last_seen_at fresh while online & tab visible, and surface server auto-offline promptly.
-  useEffect(() => {
-    if (!user?.id || user?.role !== 'provider') return undefined;
-
-    const ping = async () => {
-      if (document.visibilityState !== 'visible') return;
-      try {
-        const res = await heartbeatProviderPresence();
-        if (!res?.ok) return;
-        setIsOnline(Boolean(res.is_online));
-        if (!res.is_online && res.auto_offlined_at) {
-          notifyAutoOffline(res.auto_offlined_at, res.auto_offline_reason);
-        }
-      } catch {
-        // Ignore transient network failures
-      }
-    };
-
-    const intervalId = isOnline ? window.setInterval(ping, HEARTBEAT_INTERVAL_MS) : null;
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible') void ping();
-    };
-
-    window.addEventListener('focus', onFocusOrVisible);
-    document.addEventListener('visibilitychange', onFocusOrVisible);
-    return () => {
-      if (intervalId) window.clearInterval(intervalId);
-      window.removeEventListener('focus', onFocusOrVisible);
-      document.removeEventListener('visibilitychange', onFocusOrVisible);
-    };
-  }, [user?.id, user?.role, isOnline, notifyAutoOffline]);
-
-  if (user?.role !== 'provider') return null;
-
-  const handleToggle = async () => {
-    if (saving || loading) return;
-    if (!isOnline && !isEligible) {
-      toast.error(t('provider.matching.verifyToGoOnlineToast'));
-      return;
-    }
-
-    const nextOnline = !isOnline;
-    setSaving(true);
-    try {
-      const res = await setProviderOnline(nextOnline, { tabOpen: true });
-      setIsOnline(Boolean(res?.is_online));
-      if (res?.is_online) {
-        lastNotifiedOfflineAtRef.current = null;
-        if (res?.has_push_subscription === false) {
-          toast.success(t('provider.matching.onlineNoPushToast'), { duration: 5000 });
-        } else {
-          toast.success(t('provider.matching.onlineSuccessToast'));
-        }
-      } else {
-        toast(t('provider.matching.offlineSuccessToast'));
-      }
-    } catch (err) {
-      toast.error(err?.message || t('provider.matching.toggleFailedToast'));
-    } finally {
-      setSaving(false);
-    }
-  };
+  if (online) {
+    return (
+      <span
+        className={`inline-flex items-center justify-center rounded-full shrink-0 bg-success dark:bg-success-dark text-white ${sizeStyles.box} ${className}`}
+        aria-hidden="true"
+      >
+        <Check className={sizeStyles.icon} weight="bold" />
+      </span>
+    );
+  }
 
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={isOnline}
-      aria-label={isOnline ? t('provider.matching.statusOnlineAria') : t('provider.matching.statusOfflineAria')}
-      title={
-        !isEligible && !loading
-          ? t('provider.matching.verifyToGoOnlineToast')
-          : isOnline
-            ? t('provider.matching.statusOnlineTitle')
-            : t('provider.matching.statusOfflineTitle')
-      }
-      disabled={saving || loading}
-      onClick={handleToggle}
-      data-testid="provider-online-toggle"
-      className={`neu-btn min-h-[2.75rem] px-3 py-2 rounded-xl inline-flex items-center gap-1.5 sm:gap-2 text-xs font-extrabold transition-colors cursor-pointer active:scale-[0.97] disabled:opacity-60 border ${
-        isOnline
-          ? 'border-success/35 bg-success-soft dark:bg-success-darkSoft text-success dark:text-success-dark'
-          : 'border-white/70 dark:border-white/10 text-slate-600 dark:text-slate-300'
-      }`}
+    <span
+      className={`inline-flex items-center justify-center rounded-full shrink-0 bg-surface-shell dark:bg-surface-dark ${sizeStyles.border} border-match-muted text-match-muted ${sizeStyles.box} ${className}`}
+      aria-hidden="true"
     >
-      <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
-        {isOnline && !saving && (
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success dark:bg-success-dark opacity-75" />
+      <X className={sizeStyles.icon} weight="bold" />
+    </span>
+  );
+}
+
+export default function ProviderOnlineToggle({
+  variant = 'header',
+  statusState,
+  onlineSubtitle,
+  offlineSubtitle,
+  testIdPrefix = 'provider',
+  showRuleNote = true,
+} = {}) {
+  const { t } = useLanguage();
+  const osReducedMotion = useReducedMotion();
+  const theme = useOptionalTheme();
+  const prefersReducedMotion = Boolean(osReducedMotion || theme?.reducedMotion);
+  const internalState = useProviderOnlineStatus({ enabled: !statusState });
+  const state = statusState ?? internalState;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const ruleDescId = useId();
+  const listboxId = useId();
+
+  if (state.isProvider === false) return null;
+
+  const { loading, saving, isOnline, isPendingVerification, setOnlineStatus, handleToggle } = state;
+
+  const labelText = saving
+    ? t('provider.matching.updatingStatusLabel')
+    : isOnline
+      ? t('provider.matching.onlineLabel')
+      : t('provider.matching.offlineLabel');
+
+  const titleText = isPendingVerification
+    ? t('provider.matching.verifyToGoOnlineToast')
+    : isOnline
+      ? t('provider.matching.statusOnlineTitle')
+      : t('provider.matching.statusOfflineTitle');
+
+  if (variant === 'menu') {
+    const handleSelect = async (nextOnline) => {
+      if (saving || loading) return;
+      const ok = await setOnlineStatus(nextOnline);
+      if (ok || !nextOnline) {
+        setPickerOpen(false);
+      }
+    };
+
+    const options = [
+      {
+        value: true,
+        label: t('provider.matching.onlineLabel'),
+        subtitle: isPendingVerification
+          ? t('provider.matching.pendingVerificationBadge')
+          : (onlineSubtitle ?? t('provider.matching.onlineSubtitle')),
+        disabled: isPendingVerification,
+      },
+      {
+        value: false,
+        label: t('provider.matching.offlineLabel'),
+        subtitle: offlineSubtitle ?? t('provider.matching.offlineSubtitle'),
+        disabled: false,
+      },
+    ];
+
+    return (
+      <div className="space-y-1">
+        <button
+          type="button"
+          aria-expanded={pickerOpen}
+          aria-haspopup="listbox"
+          aria-controls={listboxId}
+          aria-label={`${t('provider.matching.statusPickerAria')}: ${labelText}`}
+          aria-describedby={showRuleNote ? ruleDescId : undefined}
+          title={titleText}
+          disabled={saving || loading}
+          onClick={() => setPickerOpen((prev) => !prev)}
+          data-testid={`${testIdPrefix}-online-toggle`}
+          className="group flex items-center gap-3 w-full min-h-[2.75rem] px-3 py-2 rounded-xl text-sm font-semibold text-txt-primary dark:text-txt-darkPrimary hover:bg-primary/8 dark:hover:bg-white/5 transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+        >
+          <span className="relative inline-flex items-center justify-center shrink-0">
+            {isOnline && !saving && !prefersReducedMotion && (
+              <span
+                className="animate-ping absolute inline-flex h-4 w-4 rounded-full bg-success/40 dark:bg-success-dark/40"
+                aria-hidden="true"
+              />
+            )}
+            <ProviderPresenceBadge online={isOnline} size="md" className="relative" />
+          </span>
+          <span className="flex-1 min-w-0 text-left truncate">{labelText}</span>
+          <CaretRight
+            className={`w-3.5 h-3.5 shrink-0 text-txt-secondary dark:text-txt-darkSecondary transition-transform duration-150 ${
+              pickerOpen ? 'rotate-90 text-link' : 'group-hover:text-link'
+            }`}
+            aria-hidden="true"
+          />
+        </button>
+
+        <AnimatePresence initial={false}>
+          {pickerOpen && (
+            <motion.div
+              id={listboxId}
+              role="listbox"
+              aria-label={t('provider.matching.statusRowLabel')}
+              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
+              animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, height: 'auto' }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.14, ease: [0.16, 1, 0.3, 1] }}
+              className="overflow-hidden"
+            >
+              <div className="mx-1 mb-1 p-1 rounded-xl bg-surface-page/75 dark:bg-white/[0.04] border border-match-border space-y-0.5">
+                {options.map((opt) => {
+                  const selected = isOnline === opt.value;
+                  return (
+                    <button
+                      key={String(opt.value)}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      aria-disabled={opt.disabled ? 'true' : undefined}
+                      disabled={saving || loading}
+                      onClick={() => handleSelect(opt.value)}
+                      data-testid={opt.value ? `${testIdPrefix}-status-option-online` : `${testIdPrefix}-status-option-offline`}
+                      className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
+                        opt.disabled
+                          ? 'cursor-not-allowed opacity-70'
+                          : selected
+                            ? 'cursor-pointer bg-primary/10 dark:bg-primary/15'
+                            : 'cursor-pointer hover:bg-primary/8 dark:hover:bg-white/5'
+                      }`}
+                    >
+                      <ProviderPresenceBadge online={opt.value} size="md" />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-xs font-bold text-txt-primary dark:text-txt-darkPrimary leading-tight">
+                          {opt.label}
+                        </span>
+                        <span className="block text-[0.6875rem] text-txt-secondary dark:text-txt-darkSecondary truncate mt-0.5 leading-tight">
+                          {opt.subtitle}
+                        </span>
+                      </span>
+                      {selected && (
+                        <Check
+                          className="w-3.5 h-3.5 shrink-0 text-link"
+                          weight="bold"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {showRuleNote && (
+          <span id={ruleDescId} data-testid="provider-online-rule-note" className="sr-only">
+            {t('provider.matching.autoOfflineRuleNote')}
+          </span>
         )}
-        <span
-          className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-            isOnline ? 'bg-success dark:bg-success-dark' : 'bg-slate-400 dark:bg-slate-500'
-          }`}
-        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="inline-flex items-center">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={isOnline}
+        aria-disabled={isPendingVerification ? 'true' : undefined}
+        aria-label={isOnline ? t('provider.matching.statusOnlineAria') : t('provider.matching.statusOfflineAria')}
+        aria-describedby={ruleDescId}
+        title={titleText}
+        disabled={saving || loading}
+        onClick={handleToggle}
+        data-testid="provider-online-toggle"
+        className={`neu-btn min-h-[2.75rem] px-3 py-2 rounded-xl inline-flex items-center gap-1.5 sm:gap-2 text-xs font-extrabold transition-colors active:scale-[0.97] disabled:opacity-60 border ${
+          isOnline
+            ? 'cursor-pointer border-success/35 bg-success-soft dark:bg-success-darkSoft text-success dark:text-success-dark'
+            : isPendingVerification
+              ? 'cursor-not-allowed opacity-75 border-dashed border-match-border text-match-muted'
+              : 'cursor-pointer border-match-border text-match-muted'
+        }`}
+      >
+        <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+          {isOnline && !saving && !prefersReducedMotion && (
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-success dark:bg-success-dark opacity-75" />
+          )}
+          <span
+            className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+              isOnline ? 'bg-success dark:bg-success-dark' : 'bg-match-muted/60'
+            }`}
+          />
+        </span>
+        <Broadcast className="w-3.5 h-3.5 shrink-0 hidden sm:inline" aria-hidden="true" />
+        <span className="whitespace-nowrap">{labelText}</span>
+      </button>
+      <span id={ruleDescId} data-testid="provider-online-rule-note" className="sr-only">
+        {t('provider.matching.autoOfflineRuleNote')}
       </span>
-      <Broadcast className="w-3.5 h-3.5 shrink-0 hidden sm:inline" aria-hidden="true" />
-      <span className="whitespace-nowrap">
-        {saving
-          ? t('provider.matching.updatingStatusLabel')
-          : isOnline
-            ? t('provider.matching.onlineLabel')
-            : t('provider.matching.offlineLabel')}
-      </span>
-    </button>
+    </div>
   );
 }

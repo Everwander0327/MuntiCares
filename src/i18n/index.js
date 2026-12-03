@@ -1,4 +1,6 @@
 import { common } from './common';
+import { auth } from './auth';
+import { errors } from './errors';
 import { navigation } from './navigation';
 import { settings } from './settings';
 import { chat } from './chat';
@@ -13,6 +15,8 @@ export const LANGUAGE_STORAGE_KEY = 'mc_language';
 
 const NAMESPACES = {
   common,
+  auth,
+  errors,
   navigation,
   settings,
   chat,
@@ -28,6 +32,8 @@ export const TRANSLATIONS = {
   en: Object.assign(
     {},
     common.en,
+    auth.en,
+    errors.en,
     navigation.en,
     settings.en,
     chat.en,
@@ -39,6 +45,8 @@ export const TRANSLATIONS = {
   tl: Object.assign(
     {},
     common.tl,
+    auth.tl,
+    errors.tl,
     navigation.tl,
     settings.tl,
     chat.tl,

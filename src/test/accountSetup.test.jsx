@@ -23,7 +23,7 @@ describe('account setup screen',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Save password and send code'}));
   expect(await screen.findByRole('heading',{name:'Verify your email'})).toBeInTheDocument();
   expect(screen.queryByLabelText('Verification code')).not.toBeInTheDocument();
-  expect(await screen.findByRole('alert')).toHaveTextContent('Wait and retry');
+  expect(await screen.findByRole('alert')).toHaveTextContent(/wait a minute and retry/i);
   expect(screen.getByRole('button',{name:'Send verification code'})).toBeEnabled();
  });
  it('keeps signup verification pending when code is invalid',async()=>{

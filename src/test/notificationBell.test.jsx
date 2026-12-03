@@ -94,6 +94,7 @@ describe('NotificationBell', () => {
     expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark read' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear all' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /enable notifications/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Mark read' }));
     expect(screen.getByText('All caught up')).toBeInTheDocument();

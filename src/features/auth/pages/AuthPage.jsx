@@ -1,6 +1,7 @@
 import AccountSetup from '../components/AccountSetup';
 import GoogleSignIn from '../components/GoogleSignIn';
-import { googleCallbackError } from '@/lib/googleAuth';
+import { getFriendlyErrorMessage, isEmailNotConfirmedError, parseAuthUrlError } from '@/lib/errorMessages';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { IMAGES } from '@/lib/images';
@@ -82,13 +83,20 @@ const AuthPage = () => {
   const roleParam = searchParams.get('role');
 
   const { user, login, register, setPassword } = useAuth();
+  const { language } = useLanguage();
   const [signupEmail, setSignupEmail] = useState(null);
   const [mode, setMode] = useState(location.pathname === '/register' ? 'register' : 'login');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [role, setRole] = useState(roleParam === 'provider' ? 'provider' : 'patient');
   const [shake, setShake] = useState(false);
-  const [error, setError] = useState(() => googleCallbackError(window.location.search, window.location.hash));
+  const [error, setError] = useState(
+    () =>
+      (location.state?.error
+        ? getFriendlyErrorMessage(location.state.error, { lang: language, context: 'auth' })
+        : '') ||
+      parseAuthUrlError(window.location.search, window.location.hash, { lang: language })
+  );
   const [loading, setLoading] = useState(false);
   const [postLoginDest, setPostLoginDest] = useState(null);
   const [pendingSetPassword, setPendingSetPassword] = useState(null);
@@ -120,7 +128,13 @@ const AuthPage = () => {
     if (nextRole === 'provider' || nextRole === 'patient') {
       setRole(nextRole);
     }
-  }, [location.pathname, location.search]);
+    const urlError = parseAuthUrlError(location.search, location.hash, { lang: language });
+    if (location.state?.error) {
+      setError(getFriendlyErrorMessage(location.state.error, { lang: language, context: 'auth' }));
+    } else if (urlError) {
+      setError(urlError);
+    }
+  }, [location.pathname, location.search, location.hash, location.state?.error, language]);
 
   useEffect(() => {
     if (user?.role && !user.setup_pending && !isSubmittingLoginRef.current && !postLoginDest) {
@@ -191,8 +205,8 @@ const AuthPage = () => {
       setPostLoginDest(resolveAuthDestination(destRole, redirectTarget));
     } catch (err) {
       isSubmittingLoginRef.current = false;
-      const message = err.message || 'Login failed';
-      if (message.includes('Verify your email first')) setSignupEmail(data.email.trim().toLowerCase());
+      const message = getFriendlyErrorMessage(err, { lang: language, context: 'login' });
+      if (isEmailNotConfirmedError(err)) setSignupEmail(data.email.trim().toLowerCase());
       setError(message);
       toast.error(message);
       setShake(true);
@@ -210,8 +224,9 @@ const AuthPage = () => {
       toast.success('Password set! You can now sign in.');
       setPendingSetPassword(null);
     } catch (err) {
-      setError(err.message);
-      toast.error(err.message);
+      const message = getFriendlyErrorMessage(err, { lang: language, context: 'reset' });
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
@@ -238,7 +253,7 @@ const AuthPage = () => {
       setMode('login');
       setError('');
     } catch (err) {
-      const message = err.message || 'Registration failed';
+      const message = getFriendlyErrorMessage(err, { lang: language, context: 'register' });
       setError(message);
       toast.error(message);
       setShake(true);
@@ -473,8 +488,9 @@ const AuthPage = () => {
 
   const showSetup = Boolean(signupEmail || user?.setup_pending);
 
-  const postLoginContent = postLoginDest ? (
-      <div className="w-full flex flex-col items-center justify-center py-12 text-center">
+  if (!showSetup && postLoginDest) {
+    return (
+      <div className="fixed inset-0 z-50 min-h-[100dvh] w-full flex flex-col items-center justify-center bg-surface-page px-4 text-center">
         <motion.div
           initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -492,7 +508,8 @@ const AuthPage = () => {
           </div>
         </motion.div>
       </div>
-  ) : null;
+    );
+  }
 
 
   return (
@@ -540,7 +557,7 @@ const AuthPage = () => {
         <div className="col-span-1 lg:col-span-6 bg-secondary dark:bg-slate-950 flex items-center justify-center p-4 py-6 sm:p-8 lg:p-12">
           <div className="w-full max-w-md mx-auto space-y-4 sm:space-y-5">
             
-            {showSetup ? <AccountSetup embedded key={signupEmail || user?.id} signupEmail={signupEmail || undefined} onVerified={() => setSignupEmail(null)} onBack={() => setSignupEmail(null)} /> : postLoginDest ? postLoginContent : <>
+            {showSetup ? <AccountSetup embedded key={signupEmail || user?.id} signupEmail={signupEmail || undefined} onVerified={() => setSignupEmail(null)} onBack={() => setSignupEmail(null)} /> : <>
             {/* Top Switcher: Clean Segment Control */}
             {!pendingSetPassword && (
               <div className="flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-300/70 dark:border-slate-800">

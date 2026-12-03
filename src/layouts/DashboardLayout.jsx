@@ -28,7 +28,6 @@ import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { liveUserRowToAction } from './liveUserSync';
-import ProviderOnlineToggle from '@/features/matching/components/ProviderOnlineToggle';
 import toast from 'react-hot-toast';
 
 const DashboardLayoutContext = createContext(false);
@@ -696,7 +695,7 @@ const DashboardShell = ({ children, role = 'patient' }) => {
         </motion.aside>
 
         {/* Main Content Column - Sticky Full-Width Top Bar + Open Scrollable Canvas (Option 1) */}
-        <div className="flex-1 flex flex-col min-w-0 h-[100dvh] overflow-hidden transition-all duration-500 relative">
+        <div className="flex-1 flex flex-col min-w-0 h-[100dvh] overflow-hidden relative">
           {/* Upper Panel Header - Auto-Collapsing on Scroll */}
           <header 
             style={{
@@ -734,7 +733,6 @@ const DashboardShell = ({ children, role = 'patient' }) => {
             />
 
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              {currentRole === 'provider' && <ProviderOnlineToggle />}
               <NotificationBell />
               <ProfilePopover
                 user={user}

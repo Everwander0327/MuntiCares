@@ -1,12 +1,14 @@
-import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { Eye, EyeSlash } from '@phosphor-icons/react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 import { buildAuthRedirect } from '@/lib/authRedirect';
+import { getFriendlyErrorMessage, parseAuthUrlError } from '@/lib/errorMessages';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from 'react-hot-toast';
 import { FormInput, BrandLoader, BrandSuccess } from '@/shared/ui';
 
@@ -36,12 +38,21 @@ const PasswordToggle = ({ show, onToggle }) => (
 
 const ResetPassword = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, authInitialized, setPassword, logout } = useAuth();
+  const { language } = useLanguage();
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() =>
+    parseAuthUrlError(window.location.search, window.location.hash, { lang: language, context: 'reset' })
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  useEffect(() => {
+    const urlError = parseAuthUrlError(location.search, location.hash, { lang: language, context: 'reset' });
+    if (urlError) setError(urlError);
+  }, [location.search, location.hash, language]);
 
   const requestForm = useForm({
     resolver: zodResolver(requestSchema),
@@ -60,10 +71,14 @@ const ResetPassword = () => {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(data.email.trim().toLowerCase(), {
         redirectTo: buildAuthRedirect('/reset-password'),
       });
-      if (resetError) throw new Error(resetError.message);
+      if (resetError) throw resetError;
       setSent(true);
     } catch (err) {
-      const message = err.message || 'Could not send the reset email';
+      const message = getFriendlyErrorMessage(err, {
+        lang: language,
+        context: 'reset',
+        fallbackKey: 'auth.errors.resetEmailFailed',
+      });
       setError(message);
       toast.error(message);
     } finally {
@@ -80,7 +95,11 @@ const ResetPassword = () => {
       toast.success('Password updated! Sign in with your new password.');
       navigate('/login', { replace: true });
     } catch (err) {
-      const message = err.message || 'Could not update the password';
+      const message = getFriendlyErrorMessage(err, {
+        lang: language,
+        context: 'reset',
+        fallbackKey: 'auth.errors.updatePasswordFailed',
+      });
       setError(message);
       toast.error(message);
     } finally {

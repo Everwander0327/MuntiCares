@@ -77,7 +77,11 @@ export const buildStaticCatalog = ({
     keywords: t('nav.search.pageSettingsKeywords'),
   });
 
-  const settings = SETTINGS_SECTIONS.map((sec) => ({
+  const settings = SETTINGS_SECTIONS.filter((sec) => {
+    if (sec.id === 'personalization' && safeRole === 'provider') return false;
+    if (sec.id === 'privacy' && (safeRole === 'provider' || safeRole === 'patient')) return false;
+    return true;
+  }).map((sec) => ({
     id: `settings:${safeRole}:${sec.id}`,
     label: t(sec.labelKey),
     subtitle: t('nav.search.pageSettings'),

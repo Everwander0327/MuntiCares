@@ -26,6 +26,7 @@ import { DateRangePicker, SkeletonPage, EmptyState } from '@/shared/ui';
 import { useOptionalTheme } from '@/contexts/ThemeContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { supabase } from '@/lib/supabase';
+import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import { parseLocalDate, toLocalDateKey } from '@/lib/localDate';
 import BentoStatCard from '../components/BentoStatCard';
 import DashboardDetailSheet from '../components/DashboardDetailSheet';
@@ -333,7 +334,7 @@ const AdminDashboard = () => {
       } catch (err) {
         console.error('Error fetching dashboard data:', err);
         if (active) {
-          setFetchError(err?.message || 'Unable to load platform analytics right now.');
+          setFetchError(getFriendlyErrorMessage(err, { lang: language }));
         }
       } finally {
         if (active) setLoading(false);
@@ -344,7 +345,7 @@ const AdminDashboard = () => {
     return () => {
       active = false;
     };
-  }, [startDate, endDate, reloadKey, t]);
+  }, [startDate, endDate, reloadKey, t, language]);
 
   const { patientShare, providerShare } = useMemo(
     () => computeUserShares(stats.totalPatients, stats.totalProviders),
