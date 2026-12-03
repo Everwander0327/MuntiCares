@@ -2001,8 +2001,11 @@ select:focus {
   pointer-events: none;
 }
 
-.mc-map-hud .mc-status-line {
+.mc-map-hud > * {
   pointer-events: auto;
+}
+
+.mc-map-hud .mc-status-line {
   flex: 0 1 auto;
   max-width: calc(100% - 3.25rem);
   min-width: 0;
