@@ -26,7 +26,7 @@ import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { fetchConsentGrant } from '../lib/consent';
 import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import toast from 'react-hot-toast';
-import { EmptyState } from '@/shared/ui';
+import { EmptyState, SlidingGlassPill } from '@/shared/ui';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 
@@ -623,57 +623,40 @@ const PatientRecordModal = ({
                         </div>
                       </div>
 
-                      {/* Neumorphic Segmented Tab Bar (Strictly NO pills, NO dots) */}
+                      {/* Neumorphic Segmented Tab Bar */}
                       <div className="p-3 sm:p-4">
-                        <div className="p-1 rounded-xl bg-slate-100/70 dark:bg-surface-dark border border-slate-200/80 dark:border-slate-800 flex items-center gap-1 overflow-x-auto no-scrollbar">
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('history')}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer flex-1 shrink-0 ${
-                              activeTab === 'history'
-                                ? 'neu-pressed bg-white dark:bg-blue-600 text-link dark:text-white shadow-sm font-extrabold'
-                                : 'text-tertiary hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/40 dark:hover:bg-slate-800/40'
-                            }`}
-                          >
-                            <Pulse className="w-3.5 h-3.5 shrink-0" />
-                            <span>{t('provider.recordModal.tabHistory')}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('documents')}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer flex-1 shrink-0 ${
-                              activeTab === 'documents'
-                                ? 'neu-pressed bg-white dark:bg-blue-600 text-link dark:text-white shadow-sm font-extrabold'
-                                : 'text-tertiary hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/40 dark:hover:bg-slate-800/40'
-                            }`}
-                          >
-                            <FileText className="w-3.5 h-3.5 shrink-0" />
-                            <span>{t('provider.recordModal.tabDocs')}</span>
-                            <span className={`px-1.5 py-0.2 rounded text-2xs font-extrabold ${
-                              activeTab === 'documents' ? 'bg-blue-100 dark:bg-blue-800 text-link dark:text-white' : 'bg-slate-200/60 dark:bg-slate-800 text-tertiary'
-                            }`}>
-                              {documents.length}
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('notes')}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer flex-1 shrink-0 ${
-                              activeTab === 'notes'
-                                ? 'neu-pressed bg-white dark:bg-blue-600 text-link dark:text-white shadow-sm font-extrabold'
-                                : 'text-tertiary hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/40 dark:hover:bg-slate-800/40'
-                            }`}
-                          >
-                            <ClipboardText className="w-3.5 h-3.5 shrink-0" />
-                            <span>{t('provider.recordModal.tabVisitNotes')}</span>
-                            <span className={`px-1.5 py-0.2 rounded text-2xs font-extrabold ${
-                              activeTab === 'notes' ? 'bg-blue-100 dark:bg-blue-800 text-link dark:text-white' : 'bg-slate-200/60 dark:bg-slate-800 text-tertiary'
-                            }`}>
-                              {notes.length}
-                            </span>
-                          </button>
+                        <div className="p-1.5 rounded-2xl neu-inset flex items-center gap-1 overflow-x-auto no-scrollbar">
+                          {[
+                            { id: 'history', icon: Pulse, label: t('provider.recordModal.tabHistory'), count: null },
+                            { id: 'documents', icon: FileText, label: t('provider.recordModal.tabDocs'), count: documents.length },
+                            { id: 'notes', icon: ClipboardText, label: t('provider.recordModal.tabVisitNotes'), count: notes.length },
+                          ].map((tab) => {
+                            const isActive = activeTab === tab.id;
+                            const TabIcon = tab.icon;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setActiveTab(tab.id)}
+                                className={`relative px-3 py-1.5 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer flex-1 shrink-0 ${
+                                  isActive
+                                    ? 'text-link font-extrabold'
+                                    : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                                }`}
+                              >
+                                {isActive && <SlidingGlassPill layoutId="provider-record-modal-tab-pill" />}
+                                <TabIcon className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                                <span className="relative z-10">{tab.label}</span>
+                                {tab.count !== null && (
+                                  <span className={`relative z-10 text-2xs font-extrabold tabular-nums ${
+                                    isActive ? 'text-link' : 'text-tertiary/80'
+                                  }`}>
+                                    {tab.count}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     </div>

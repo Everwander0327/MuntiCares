@@ -27,7 +27,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import ReviewModal from '../components/ReviewModal';
 import CancelRescheduleModal from '../components/CancelRescheduleModal';
 import PreSessionUploadModal from '../components/PreSessionUploadModal';
-import { EmptyState, SkeletonPage } from '@/shared/ui';
+import { EmptyState, SkeletonPage, SlidingGlassPill } from '@/shared/ui';
 import { LiveVisitTrackerModal } from '@/features/tracking/components';
 
 const staggerContainer = {
@@ -618,40 +618,29 @@ const PatientRequests = () => {
           {/* Responsive Segmented Tabs & Search/Filter Toolbar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
             {/* Tabs: 33/33/33 equal width on mobile, auto on desktop — zero horizontal scroll */}
-            <div className="grid grid-cols-3 sm:flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-300/70 dark:border-slate-800 text-xs font-semibold w-full sm:w-auto shrink-0 text-center">
-              <button
-                type="button"
-                onClick={() => { setActiveTab('upcoming'); setFilter('All'); }}
-                className={`py-2 px-2.5 sm:px-4 rounded-lg transition-all cursor-pointer truncate ${
-                  activeTab === 'upcoming'
-                    ? 'bg-white dark:bg-slate-800 text-link font-bold shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {t('patient.requests.tabUpcomingCount', { count: stats.upcoming })}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setActiveTab('past'); setFilter('All'); }}
-                className={`py-2 px-2.5 sm:px-4 rounded-lg transition-all cursor-pointer truncate ${
-                  activeTab === 'past'
-                    ? 'bg-white dark:bg-slate-800 text-link font-bold shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {t('patient.requests.tabPastCount', { count: stats.past })}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setActiveTab('all'); setFilter('All'); }}
-                className={`py-2 px-2.5 sm:px-4 rounded-lg transition-all cursor-pointer truncate ${
-                  activeTab === 'all'
-                    ? 'bg-white dark:bg-slate-800 text-link font-bold shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {t('patient.requests.tabAllCount', { count: stats.total })}
-              </button>
+            <div className="neu-inset grid grid-cols-3 sm:flex p-1.5 rounded-2xl gap-1 text-xs font-semibold w-full sm:w-auto shrink-0 text-center">
+              {[
+                { id: 'upcoming', label: t('patient.requests.tabUpcomingCount', { count: stats.upcoming }) },
+                { id: 'past', label: t('patient.requests.tabPastCount', { count: stats.past }) },
+                { id: 'all', label: t('patient.requests.tabAllCount', { count: stats.total }) },
+              ].map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => { setActiveTab(tab.id); setFilter('All'); }}
+                    className={`relative min-w-0 py-2 px-2.5 sm:px-4 rounded-xl transition-colors cursor-pointer ${
+                      isActive
+                        ? 'text-link font-extrabold'
+                        : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                    }`}
+                  >
+                    {isActive && <SlidingGlassPill layoutId="patient-requests-tab-pill" />}
+                    <span className="relative z-10 block truncate">{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Integrated Search Bar + Side Dropdown Button */}

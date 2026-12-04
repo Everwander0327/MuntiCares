@@ -66,7 +66,7 @@ const getInitials = (name = '') =>
     .map((part) => part[0]?.toUpperCase() || '')
     .join('');
 
-const NeumorphicToast = ({ t }) => {
+const NeumorphicToast = ({ t, defaultPosition = 'bottom-left' }) => {
   const prefersReducedMotion = useReducedMotion();
   const message = resolveValue(t.message, t);
   const isCurrentVisible = t.visible !== false;
@@ -124,7 +124,7 @@ const NeumorphicToast = ({ t }) => {
   const avatarInitials = t.initials || (t.actorName ? getInitials(t.actorName) : '');
   const hasAvatar = Boolean(avatarUrl || avatarInitials);
 
-  const position = t.position || 'top-right';
+  const position = t.position || defaultPosition;
   const isLeft = position.endsWith('left');
   const isRight = position.endsWith('right');
   const isBottom = position.startsWith('bottom');
@@ -139,15 +139,15 @@ const NeumorphicToast = ({ t }) => {
     <motion.div
       role={isError ? 'alert' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
-      initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, ...enterOffset, scale: 0.96 }}
+      initial={prefersReducedMotion ? { opacity: 0 } : { ...enterOffset, scale: 0.96, opacity: 1 }}
       animate={
         isCurrentVisible
           ? prefersReducedMotion
             ? { opacity: 1, transition: { duration: 0.14 } }
-            : { opacity: 1, x: 0, y: 0, scale: 1, transition: { duration: 0.22, ease: [0.16, 1, 0.3, 1] } }
+            : { opacity: 1, x: 0, y: 0, scale: 1, transition: { type: 'spring', stiffness: 420, damping: 28, mass: 0.75 } }
           : prefersReducedMotion
             ? { opacity: 0, transition: { duration: 0.12 } }
-            : { opacity: 0, ...exitOffset, scale: 0.96, transition: { duration: 0.16, ease: 'easeIn' } }
+            : { opacity: 0, ...exitOffset, scale: 0.94, transition: { duration: 0.16, ease: 'easeIn' } }
       }
       drag={isLeft || isRight ? 'x' : 'y'}
       dragConstraints={{ top: 0, bottom: 0, left: 0, right: 0 }}
@@ -159,13 +159,18 @@ const NeumorphicToast = ({ t }) => {
           toast.dismiss(t.id);
         }
       }}
-      className="pointer-events-auto select-none max-w-[min(92vw,24rem)] w-auto"
+      className="pointer-events-auto select-none max-w-[min(92vw,24rem)] w-auto relative overflow-hidden flex items-center gap-3 pl-2 pr-2.5 py-2 rounded-full border border-slate-900/[0.12] dark:border-white/35 bg-gradient-to-br from-white/35 via-white/[0.12] to-white/25 dark:from-white/[0.14] dark:via-slate-950/20 dark:to-white/[0.08] backdrop-blur-[2px] shadow-[0_14px_34px_-8px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.10),inset_0_2px_1px_rgba(255,255,255,0.98),inset_0_-1px_1.5px_rgba(15,23,42,0.08),inset_1px_0_1px_rgba(255,255,255,0.7)] dark:shadow-[0_18px_44px_-8px_rgba(0,0,0,0.68),inset_0_1.5px_1px_rgba(255,255,255,0.55),inset_0_-1px_1.5px_rgba(255,255,255,0.18),inset_1px_0_1px_rgba(255,255,255,0.28)]"
+      style={{ WebkitBackdropFilter: 'blur(2px)' }}
     >
-      <div className="flex items-center gap-3 pl-2 pr-2.5 py-2 rounded-full bg-surface-shell/95 dark:bg-surface-dark/95 backdrop-blur-md border border-slate-200/90 dark:border-white/10 shadow-[0_12px_30px_-8px_rgba(15,23,42,0.16),0_2px_6px_-2px_rgba(15,23,42,0.06)] dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]">
+        {/* Crisp upper-half specular gloss reflection */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[52%] rounded-t-full bg-gradient-to-b from-white/75 via-white/25 to-white/[0.04] dark:from-white/30 dark:via-white/10 dark:to-transparent"
+        />
         {/* Care Avatar or Concentric Medallion with Countdown Ring */}
         {hasAvatar ? (
-          <div className="relative w-9 h-9 shrink-0" aria-hidden="true">
-            <div className="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center bg-primary/15 text-link text-xs font-extrabold ring-1 ring-slate-200/80 dark:ring-white/10">
+          <div className="relative z-10 w-9 h-9 shrink-0" aria-hidden="true">
+            <div className="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center bg-primary/15 text-link text-xs font-extrabold ring-1 ring-white/50 dark:ring-white/20">
               {avatarUrl ? (
                 <img src={avatarUrl} alt="" className="w-full h-full object-cover" />
               ) : (
@@ -173,7 +178,7 @@ const NeumorphicToast = ({ t }) => {
               )}
             </div>
             <span
-              className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-surface-shell dark:ring-surface-dark ${tone.miniBadge}`}
+              className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-white/80 dark:ring-slate-900/90 ${tone.miniBadge}`}
             >
               <Icon
                 weight={tone.weight}
@@ -182,7 +187,7 @@ const NeumorphicToast = ({ t }) => {
             </span>
           </div>
         ) : (
-          <div className="relative w-9 h-9 shrink-0 flex items-center justify-center" aria-hidden="true">
+          <div className="relative z-10 w-9 h-9 shrink-0 flex items-center justify-center" aria-hidden="true">
             <span className={`w-8 h-8 rounded-full flex items-center justify-center ${tone.badge}`}>
               <Icon
                 weight={tone.weight}
@@ -200,7 +205,7 @@ const NeumorphicToast = ({ t }) => {
                   r={RING_RADIUS}
                   fill="none"
                   stroke={tone.ring}
-                  strokeOpacity="0.16"
+                  strokeOpacity="0.2"
                   strokeWidth="2"
                 />
                 <motion.circle
@@ -209,7 +214,7 @@ const NeumorphicToast = ({ t }) => {
                   r={RING_RADIUS}
                   fill="none"
                   stroke={tone.ring}
-                  strokeOpacity="0.85"
+                  strokeOpacity="0.9"
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeDasharray={RING_CIRCUMFERENCE}
@@ -223,17 +228,17 @@ const NeumorphicToast = ({ t }) => {
         )}
 
         {/* Structured Two-Tier Copy */}
-        <div className="min-w-0 flex-1 pr-1">
-          <p className="text-xs font-extrabold tracking-tight text-ink dark:text-white leading-tight truncate">
+        <div className="relative z-10 min-w-0 flex-1 pr-1">
+          <p className="text-xs font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
             {title}
           </p>
-          <div className="text-xs font-medium text-txt-secondary dark:text-txt-darkSecondary leading-snug line-clamp-2 mt-0.5">
+          <div className="text-xs font-medium text-slate-700 dark:text-slate-200/90 leading-snug line-clamp-2 mt-0.5">
             {message}
           </div>
         </div>
 
         {/* Optional Action Pill + Circular Dismiss */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="relative z-10 flex items-center gap-1 shrink-0">
           {t.actionLabel && typeof t.onAction === 'function' && (
             <button
               type="button"
@@ -250,12 +255,11 @@ const NeumorphicToast = ({ t }) => {
             type="button"
             onClick={() => toast.dismiss(t.id)}
             aria-label={translate(lang, 'notif.dismissTitle')}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-txt-secondary dark:text-txt-darkSecondary hover:bg-slate-200/75 dark:hover:bg-white/10 hover:text-ink dark:hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200/80 hover:bg-white/40 dark:hover:bg-white/15 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
             <X className="w-3.5 h-3.5" weight="bold" aria-hidden="true" />
           </button>
         </div>
-      </div>
     </motion.div>
   );
 };

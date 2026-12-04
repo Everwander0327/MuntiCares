@@ -9,3 +9,4 @@ export { default as Pagination } from './pagination';
 export * from './sheet';
 export * from './skeleton';
 export { default as Skeleton } from './skeleton';
+export * from './sliding-glass-pill';

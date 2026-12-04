@@ -12,7 +12,7 @@ import {
   SlidersHorizontal,
 } from '@phosphor-icons/react';
 import { MotionConfig } from 'framer-motion';
-import { DateRangePicker, Pagination, SkeletonPage, EmptyState } from '@/shared/ui';
+import { DateRangePicker, Pagination, SkeletonPage, EmptyState, SlidingGlassPill } from '@/shared/ui';
 import { supabase } from '@/lib/supabase';
 import { useLanguage } from '@/contexts/LanguageContext';
 import toast from 'react-hot-toast';
@@ -559,7 +559,7 @@ const AdminProviders = () => {
               <div
                 role="group"
                 aria-label={t('admin.providers.statusAria')}
-                className="inline-flex items-center gap-1 h-[2.75rem] rounded-xl border border-surface-border bg-surface-subtle/70 p-1 shrink-0"
+                className="neu-inset inline-flex items-center gap-1 h-[2.75rem] rounded-2xl p-1 shrink-0"
               >
                 {STATUS_TAB_KEYS.map((tab) => {
                   const isActive = filter === tab.value;
@@ -569,13 +569,14 @@ const AdminProviders = () => {
                       type="button"
                       aria-pressed={isActive}
                       onClick={() => setFilter(tab.value)}
-                      className={`h-full px-3.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                      className={`relative h-full px-3.5 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer ${
                         isActive
-                          ? 'neu-btn-primary text-white dark:text-neu-fg'
-                          : 'text-tertiary hover:text-ink dark:hover:text-txt-darkPrimary'
+                          ? 'text-link font-extrabold'
+                          : 'text-tertiary font-bold hover:text-ink dark:hover:text-txt-darkPrimary'
                       }`}
                     >
-                      {t(tab.labelKey)}
+                      {isActive && <SlidingGlassPill layoutId="admin-providers-filter-pill" />}
+                      <span className="relative z-10">{t(tab.labelKey)}</span>
                     </button>
                   );
                 })}

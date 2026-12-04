@@ -11,6 +11,7 @@ import { normalizePermissions } from '@/features/patient/utils/consent';
 import toast from 'react-hot-toast';
 import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
+import { SlidingGlassPill } from '@/shared/ui';
 
 const PERMISSION_CONFIG = [
   {
@@ -697,7 +698,7 @@ const PatientConsent = ({ embedded = false }) => {
             )}
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <div className="neu-inset p-1.5 rounded-2xl flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
             {[
               { id: 'all', label: t('patient.consent.filterAll', { count: consents.length }) },
               { id: 'active', label: t('patient.consent.filterActive', { count: activeCountTotal }) },
@@ -709,13 +710,14 @@ const PatientConsent = ({ embedded = false }) => {
                   key={tab.id}
                   type="button"
                   onClick={() => setStatusFilter(tab.id)}
-                  className={`min-h-[2.75rem] px-3.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
+                  className={`relative min-h-[2.375rem] px-3.5 rounded-xl text-xs transition-colors cursor-pointer shrink-0 ${
                     active
-                      ? 'neu-btn-primary'
-                      : 'neu-btn text-ink dark:text-slate-200'
+                      ? 'text-link font-extrabold'
+                      : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
                   }`}
                 >
-                  {tab.label}
+                  {active && <SlidingGlassPill layoutId="patient-consent-filter-pill" />}
+                  <span className="relative z-10">{tab.label}</span>
                 </button>
               );
             })}
@@ -1009,29 +1011,28 @@ const PatientConsent = ({ embedded = false }) => {
                     </div>
 
                     {/* Subtabs inside Modal (No decorative icons) */}
-                    <div className="neu-inset p-1 rounded-xl flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setAuditTab('history')}
-                        className={`flex-1 min-h-[2.5rem] py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer truncate ${
-                          auditTab === 'history'
-                            ? 'neu-btn-primary shadow-sm'
-                            : 'text-tertiary'
-                        }`}
-                      >
-                        {t('patient.consent.auditTabChanges', { count: consentHistory.length })}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAuditTab('access')}
-                        className={`flex-1 min-h-[2.5rem] py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer truncate ${
-                          auditTab === 'access'
-                            ? 'neu-btn-primary shadow-sm'
-                            : 'text-tertiary'
-                        }`}
-                      >
-                        {t('patient.consent.auditTabOpens', { count: accessLogs.length })}
-                      </button>
+                    <div className="neu-inset p-1.5 rounded-2xl flex items-center gap-1 shrink-0">
+                      {[
+                        { id: 'history', label: t('patient.consent.auditTabChanges', { count: consentHistory.length }) },
+                        { id: 'access', label: t('patient.consent.auditTabOpens', { count: accessLogs.length }) },
+                      ].map((tab) => {
+                        const active = auditTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setAuditTab(tab.id)}
+                            className={`relative min-w-0 flex-1 min-h-[2.5rem] py-2 px-3 rounded-xl text-xs transition-colors cursor-pointer ${
+                              active
+                                ? 'text-link font-extrabold'
+                                : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                            }`}
+                          >
+                            {active && <SlidingGlassPill layoutId="patient-consent-audit-tab-pill" />}
+                            <span className="relative z-10 block truncate">{tab.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
 
                     {/* Modal Body Content */}

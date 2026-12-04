@@ -27,7 +27,7 @@ import { motion } from 'framer-motion';
 import * as Tabs from '@radix-ui/react-tabs';
 import { supabase } from '@/lib/supabase';
 import { getAuditedDocumentUrl } from '../lib/documentAccess';
-import { SkeletonPage, EmptyState } from '@/shared/ui';
+import { SkeletonPage, EmptyState, SlidingGlassPill } from '@/shared/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import toast from 'react-hot-toast';
@@ -435,25 +435,29 @@ const PatientProfileView = () => {
                 { value: 'medical', icon: Stethoscope, label: t('provider.patientProfile.tabMedical'), shortLabel: t('provider.patientProfile.tabMedicalShort'), locked: !consent?.is_enabled || !consent?.permissions?.medical_history },
                 { value: 'documents', icon: FolderOpen, label: t('provider.patientProfile.tabDocuments', { count: documents.length }), shortLabel: t('provider.patientProfile.tabDocsShort', { count: documents.length }), locked: !consent?.is_enabled || !consent?.permissions?.documents },
                 { value: 'history', icon: Clock, label: t('provider.patientProfile.tabNotes', { count: visitNotes.length }), shortLabel: t('provider.patientProfile.tabNotes', { count: visitNotes.length }) },
-              ].map(tab => (
-                <Tabs.Trigger
-                  key={tab.value}
-                  value={tab.value}
-                  className={`py-2.5 px-2 sm:px-3.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer ${
-                    activeTab === tab.value
-                      ? 'neu-pressed text-link font-extrabold shadow-inner'
-                      : 'neu-btn text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  {tab.locked ? (
-                    <Lock className="w-3.5 h-3.5 text-tertiary shrink-0" />
-                  ) : (
-                    <tab.icon className={`w-3.5 h-3.5 shrink-0 ${activeTab === tab.value ? 'text-link' : 'text-tertiary'}`} />
-                  )}
-                  <span className="hidden sm:inline truncate">{tab.label}</span>
-                  <span className="sm:hidden truncate text-[0.6875rem]">{tab.shortLabel}</span>
-                </Tabs.Trigger>
-              ))}
+              ].map(tab => {
+                const isActive = activeTab === tab.value;
+                return (
+                  <Tabs.Trigger
+                    key={tab.value}
+                    value={tab.value}
+                    className={`relative py-2.5 px-2 sm:px-3.5 rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer ${
+                      isActive
+                        ? 'text-link font-extrabold'
+                        : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                    }`}
+                  >
+                    {isActive && <SlidingGlassPill layoutId="provider-patient-profile-tab-pill" />}
+                    {tab.locked ? (
+                      <Lock className="relative z-10 w-3.5 h-3.5 text-tertiary shrink-0" />
+                    ) : (
+                      <tab.icon className={`relative z-10 w-3.5 h-3.5 shrink-0 ${isActive ? 'text-link' : 'text-tertiary'}`} />
+                    )}
+                    <span className="relative z-10 hidden sm:inline truncate">{tab.label}</span>
+                    <span className="relative z-10 sm:hidden truncate text-[0.6875rem]">{tab.shortLabel}</span>
+                  </Tabs.Trigger>
+                );
+              })}
             </Tabs.List>
 
             {/* Overview Tab: 2-Card Structured Clinical Overview Hub */}

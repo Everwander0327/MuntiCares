@@ -29,7 +29,7 @@ import toast from 'react-hot-toast';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { EmptyState, Sheet, SheetContent, SheetTitle, SheetDescription, BrandSuccess } from '@/shared/ui';
+import { EmptyState, Sheet, SheetContent, SheetTitle, SheetDescription, BrandSuccess, SlidingGlassPill } from '@/shared/ui';
 import { ReviewCard } from '@/shared/components';
 import { usePresence } from '@/contexts/PresenceContext';
 import { VisitDestinationModal } from '@/features/tracking/components';
@@ -2546,27 +2546,31 @@ const PatientProviders = () => {
             <div className="flex flex-col flex-1 min-h-0 md:h-full">
               {/* Mobile Only Segmented Tabs */}
               <div className="px-5 md:hidden mt-4 shrink-0">
-                <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-200/60 dark:bg-slate-800/60 rounded-2xl" role="tablist">
+                <div className="neu-inset grid grid-cols-3 gap-1 p-1.5 rounded-2xl" role="tablist">
                   {[
                     { v: 'overview', label: t('patient.providers.sheetOverviewTab') },
                     { v: 'services', label: t('patient.providers.sheetServicesCount', { count: (viewingProvider.services || []).length }) },
                     { v: 'reviews', label: t('patient.providers.sheetReviewsTabCount', { count: providerReviews.length }) },
-                  ].map(tabItem => (
-                    <button
-                      key={tabItem.v}
-                      type="button"
-                      role="tab"
-                      aria-selected={sheetTab === tabItem.v}
-                      onClick={() => setSheetTab(tabItem.v)}
-                      className={`min-h-[2.75rem] py-2 px-1 rounded-xl text-xs font-bold transition-all cursor-pointer truncate select-none ${
-                        sheetTab === tabItem.v
-                          ? 'bg-primary text-white shadow-md'
-                          : 'text-slate-600 dark:text-tertiary hover:text-link dark:hover:text-white bg-transparent'
-                      }`}
-                    >
-                      {tabItem.label}
-                    </button>
-                  ))}
+                  ].map(tabItem => {
+                    const isActive = sheetTab === tabItem.v;
+                    return (
+                      <button
+                        key={tabItem.v}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setSheetTab(tabItem.v)}
+                        className={`relative min-w-0 min-h-[2.75rem] py-2 px-1 rounded-xl text-xs transition-colors cursor-pointer select-none ${
+                          isActive
+                            ? 'text-link font-extrabold'
+                            : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                        }`}
+                      >
+                        {isActive && <SlidingGlassPill layoutId="patient-provider-sheet-tab-pill" />}
+                        <span className="relative z-10 block truncate">{tabItem.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

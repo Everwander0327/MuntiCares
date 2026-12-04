@@ -33,6 +33,7 @@ import useRouteEta from '../hooks/useRouteEta';
 import useMediaQuery from '@/hooks/useMediaQuery';
 import { formatDistance, formatDuration } from '../services/geo';
 import TrackingMap from './TrackingMap';
+import { SlidingGlassPill } from '@/shared/ui';
 import { getProviderStatus, formatAccuracy, formatFreshness } from './trackingStatus';
 
 const STALE_AFTER_S = TRACKING_STALE_MS / 1000;
@@ -649,7 +650,7 @@ function ActiveRoute({ visit, providerName, providerAvatar, onArrived }) {
   
               {alerts}
   
-            <div className="mc-tabs" role="tablist" aria-label={t('tracking.provider.panelViewAria')} onKeyDown={onTabKeyDown}>
+            <div className="neu-inset p-1.5 rounded-2xl grid grid-cols-2 gap-1" role="tablist" aria-label={t('tracking.provider.panelViewAria')} onKeyDown={onTabKeyDown}>
               <button
                 ref={mapTabRef}
                 type="button"
@@ -658,10 +659,15 @@ function ActiveRoute({ visit, providerName, providerAvatar, onArrived }) {
                 aria-controls="provider-view-map"
                 aria-selected={view === 'map'}
                 tabIndex={view === 'map' ? 0 : -1}
-                className="mc-tab"
+                className={`relative py-2 px-3 rounded-xl text-xs transition-colors cursor-pointer ${
+                  view === 'map'
+                    ? 'text-link font-extrabold'
+                    : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                }`}
                 onClick={() => setView('map')}
               >
-                {t('tracking.provider.tabMap')}
+                {view === 'map' && <SlidingGlassPill layoutId="provider-tracking-tab-pill" />}
+                <span className="relative z-10">{t('tracking.provider.tabMap')}</span>
               </button>
               <button
                 ref={detailsTabRef}
@@ -671,10 +677,15 @@ function ActiveRoute({ visit, providerName, providerAvatar, onArrived }) {
                 aria-controls="provider-view-details"
                 aria-selected={view === 'details'}
                 tabIndex={view === 'details' ? 0 : -1}
-                className="mc-tab"
+                className={`relative py-2 px-3 rounded-xl text-xs transition-colors cursor-pointer ${
+                  view === 'details'
+                    ? 'text-link font-extrabold'
+                    : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                }`}
                 onClick={() => setView('details')}
               >
-                {t('tracking.provider.tabDetails')}
+                {view === 'details' && <SlidingGlassPill layoutId="provider-tracking-tab-pill" />}
+                <span className="relative z-10">{t('tracking.provider.tabDetails')}</span>
               </button>
             </div>
 

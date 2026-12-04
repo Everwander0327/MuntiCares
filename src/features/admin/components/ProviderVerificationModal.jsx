@@ -19,6 +19,7 @@ import {
 import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { SlidingGlassPill } from '@/shared/ui';
 import { canApproveProvider } from '@/features/admin/utils/providerEligibility';
 import {
   getIdStatusMeta,
@@ -237,36 +238,39 @@ export default function ProviderVerificationModal({
             </div>
 
             {/* 2-Tab Switcher */}
-            <div
-              role="tablist"
-              aria-label={t('admin.providerModal.tabsAria')}
-              className="grid grid-cols-2 gap-2 px-4 sm:px-6 pt-1 border-b border-surface-border bg-surface-shell shrink-0"
-            >
-              {MODAL_TABS.map((tab, index) => {
-                const isSelected = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    ref={(el) => {
-                      tabRefs.current[tab.id] = el;
-                    }}
-                    id={tab.buttonId}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    tabIndex={isSelected ? 0 : -1}
-                    onClick={() => switchTab(tab.id)}
-                    onKeyDown={(event) => handleTabKeyDown(event, index)}
-                    className={`relative min-h-[2.75rem] px-3 py-2 text-xs sm:text-sm font-extrabold transition-colors flex items-center justify-center border-b-2 -mb-px ${
-                      isSelected
-                        ? 'text-link border-primary'
-                        : 'text-tertiary hover:text-ink dark:hover:text-txt-darkPrimary border-transparent'
-                    }`}
-                  >
-                    <span>{t(tab.labelKey)}</span>
-                  </button>
-                );
-              })}
+            <div className="px-4 sm:px-6 py-2.5 border-b border-surface-border bg-surface-shell shrink-0">
+              <div
+                role="tablist"
+                aria-label={t('admin.providerModal.tabsAria')}
+                className="neu-inset p-1.5 rounded-2xl grid grid-cols-2 gap-1"
+              >
+                {MODAL_TABS.map((tab, index) => {
+                  const isSelected = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      ref={(el) => {
+                        tabRefs.current[tab.id] = el;
+                      }}
+                      id={tab.buttonId}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      tabIndex={isSelected ? 0 : -1}
+                      onClick={() => switchTab(tab.id)}
+                      onKeyDown={(event) => handleTabKeyDown(event, index)}
+                      className={`relative min-h-[2.5rem] px-3 py-2 rounded-xl text-xs sm:text-sm transition-colors flex items-center justify-center cursor-pointer ${
+                        isSelected
+                          ? 'text-link font-extrabold'
+                          : 'text-tertiary font-bold hover:text-ink dark:hover:text-txt-darkPrimary'
+                      }`}
+                    >
+                      {isSelected && <SlidingGlassPill layoutId="admin-provider-modal-tab-pill" />}
+                      <span className="relative z-10">{t(tab.labelKey)}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Scrollable Body */}

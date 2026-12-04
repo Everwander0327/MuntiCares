@@ -12,6 +12,7 @@ import { usePresence } from '@/contexts/PresenceContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { formatLocalizedDate, translate } from '@/i18n';
 import { fetchRecentCalls, onCallsChanged } from '../lib/callRecords';
+import { SlidingGlassPill } from '@/shared/ui';
 
 const formatRelativeTime = (dateStr, language = 'en') => {
   if (!dateStr) return '';
@@ -294,41 +295,30 @@ const ConversationList = ({ user, onSelect, searchTerm = '', selectedId = null }
 
   return (
     <div className="space-y-3 select-text">
-      {/* Option 1: Segmented Filter Squircles (All / Unread / Online) */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 neu-inset rounded-xl">
-        <button
-          type="button"
-          onClick={() => setActiveFilter('all')}
-          className={`py-1.5 px-2 rounded-lg text-2xs font-black transition-all cursor-pointer truncate ${
-            activeFilter === 'all'
-              ? 'bg-primary text-white shadow-sm'
-              : 'text-tertiary hover:text-slate-800 dark:hover:text-white'
-          }`}
-        >
-          {t('chat.list.filterAll', { count: conversations.length })}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveFilter('unread')}
-          className={`py-1.5 px-2 rounded-lg text-2xs font-black transition-all cursor-pointer truncate ${
-            activeFilter === 'unread'
-              ? 'bg-primary text-white shadow-sm'
-              : 'text-tertiary hover:text-slate-800 dark:hover:text-white'
-          }`}
-        >
-          {t('chat.list.filterUnread', { count: unreadConversationsCount })}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveFilter('online')}
-          className={`py-1.5 px-2 rounded-lg text-2xs font-black transition-all cursor-pointer truncate ${
-            activeFilter === 'online'
-              ? 'bg-primary text-white shadow-sm'
-              : 'text-tertiary hover:text-slate-800 dark:hover:text-white'
-          }`}
-        >
-          {t('chat.list.filterOnline', { count: onlineConversationsCount })}
-        </button>
+      {/* Segmented Filter Track (All / Unread / Online) */}
+      <div className="grid grid-cols-3 gap-1 p-1.5 neu-inset rounded-2xl">
+        {[
+          { id: 'all', label: t('chat.list.filterAll', { count: conversations.length }) },
+          { id: 'unread', label: t('chat.list.filterUnread', { count: unreadConversationsCount }) },
+          { id: 'online', label: t('chat.list.filterOnline', { count: onlineConversationsCount }) },
+        ].map((tab) => {
+          const active = activeFilter === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveFilter(tab.id)}
+              className={`relative min-w-0 py-1.5 px-2 rounded-xl text-2xs transition-colors cursor-pointer ${
+                active
+                  ? 'text-link font-extrabold'
+                  : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+              }`}
+            >
+              {active && <SlidingGlassPill layoutId="chat-list-filter-pill" />}
+              <span className="relative z-10 block truncate">{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {filtered.length === 0 ? (

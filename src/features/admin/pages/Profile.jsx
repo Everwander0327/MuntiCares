@@ -15,7 +15,7 @@ import { motion } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { supabase } from '@/lib/supabase';
-import { SkeletonPage } from '@/shared/ui';
+import { SkeletonPage, SlidingGlassPill } from '@/shared/ui';
 import { useNavigate } from 'react-router-dom';
 import useCountUp from '@/hooks/useCountUp';
 import { ProfilePhotoUpload } from '@/shared/components';
@@ -248,31 +248,30 @@ const AdminProfile = () => {
               className="space-y-6"
             >
               {/* Neumorphic Tab Switches */}
-              <div className="neu-flat p-1.5 rounded-2xl flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('overview')}
-                  className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 ${
-                    activeTab === 'overview'
-                      ? 'neu-inset text-link'
-                      : 'text-tertiary hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <User className="w-4 h-4" />
-                  <span>{t('admin.profile.tabDetails')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('system')}
-                  className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 ${
-                    activeTab === 'system'
-                      ? 'neu-inset text-link'
-                      : 'text-tertiary hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <ChartBar className="w-4 h-4" />
-                  <span>{t('admin.profile.tabTelemetry')}</span>
-                </button>
+              <div className="neu-inset p-1.5 rounded-2xl flex items-center gap-1.5">
+                {[
+                  { id: 'overview', icon: User, label: t('admin.profile.tabDetails') },
+                  { id: 'system', icon: ChartBar, label: t('admin.profile.tabTelemetry') },
+                ].map((tab) => {
+                  const isActive = activeTab === tab.id;
+                  const TabIcon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`relative flex-1 py-2.5 px-3 rounded-xl text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+                        isActive
+                          ? 'text-link font-extrabold'
+                          : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                      }`}
+                    >
+                      {isActive && <SlidingGlassPill layoutId="admin-profile-tab-pill" />}
+                      <TabIcon className="relative z-10 w-4 h-4" />
+                      <span className="relative z-10">{tab.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Tab 1: Account Overview */}

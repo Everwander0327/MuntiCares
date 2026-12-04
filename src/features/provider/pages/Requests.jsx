@@ -31,7 +31,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { supabase } from '@/lib/supabase';
 import { getFriendlyErrorMessage, isSlotConflictError } from '@/lib/errorMessages';
-import { SkeletonPage, EmptyState } from '@/shared/ui';
+import { SkeletonPage, EmptyState, SlidingGlassPill } from '@/shared/ui';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
 import ProviderVerificationBanner from '../components/ProviderVerificationBanner';
@@ -662,7 +662,7 @@ const ProviderRequests = () => {
 
             {/* DESKTOP / TABLET (hidden md:flex): Segmented Tabs on Left, Searchbox on Right */}
             <div className="hidden md:flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-surface-subtle/75 dark:bg-surface-dark border border-surface-border/80 dark:border-white/10">
+              <div className="flex items-center gap-1 p-1.5 rounded-2xl neu-inset">
                 {filterOptions.map((opt) => {
                   const isActive = filter === opt.value;
                   return (
@@ -670,18 +670,17 @@ const ProviderRequests = () => {
                       key={opt.value}
                       type="button"
                       onClick={() => setFilter(opt.value)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                      className={`relative px-3 py-1.5 rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 ${
                         isActive
-                          ? 'bg-surface dark:bg-surface-darkAlt text-link shadow-soft'
-                          : 'text-tertiary hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                          ? 'text-link font-extrabold'
+                          : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
                       }`}
                     >
-                      <span>{opt.label}</span>
+                      {isActive && <SlidingGlassPill layoutId="provider-requests-filter-pill" />}
+                      <span className="relative z-10">{opt.label}</span>
                       <span
-                        className={`px-1.5 py-0.5 rounded text-2xs font-extrabold tabular-nums ${
-                          isActive
-                            ? 'bg-primary/10 dark:bg-primary/20 text-link'
-                            : 'bg-surface-subtle dark:bg-surface-darkAlt/80 text-tertiary'
+                        className={`relative z-10 text-2xs font-extrabold tabular-nums ${
+                          isActive ? 'text-link' : 'text-tertiary/80'
                         }`}
                       >
                         {opt.count}

@@ -19,6 +19,7 @@ import { formatLocalizedDate, formatLocalizedTime, translate, translateServiceNa
 import { supabase } from '@/lib/supabase';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { SlidingGlassPill } from '@/shared/ui';
 
 const playChime = () => {
   try {
@@ -682,45 +683,30 @@ const NotificationBell = () => {
                   aria-label={t('notif.header')}
                   className="neu-inset p-1.5 rounded-2xl flex items-center gap-1"
                 >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={filterTab === 'all'}
-                    onClick={() => setFilterTab('all')}
-                    className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs whitespace-nowrap transition-all text-center cursor-pointer ${
-                      filterTab === 'all'
-                        ? 'neu-flat-sm text-link font-extrabold'
-                        : 'text-tertiary font-semibold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
-                    }`}
-                  >
-                    {t('notif.tabAll', { count: notifications.length })}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={filterTab === 'unread'}
-                    onClick={() => setFilterTab('unread')}
-                    className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs whitespace-nowrap transition-all text-center cursor-pointer ${
-                      filterTab === 'unread'
-                        ? 'neu-flat-sm text-link font-extrabold'
-                        : 'text-tertiary font-semibold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
-                    }`}
-                  >
-                    {t('notif.tabUnread', { count: unreadCount })}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={filterTab === 'bookings'}
-                    onClick={() => setFilterTab('bookings')}
-                    className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs whitespace-nowrap transition-all text-center cursor-pointer ${
-                      filterTab === 'bookings'
-                        ? 'neu-flat-sm text-link font-extrabold'
-                        : 'text-tertiary font-semibold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
-                    }`}
-                  >
-                    {t('notif.tabBookings')}
-                  </button>
+                  {[
+                    { id: 'all', label: t('notif.tabAll', { count: notifications.length }) },
+                    { id: 'unread', label: t('notif.tabUnread', { count: unreadCount }) },
+                    { id: 'bookings', label: t('notif.tabBookings') },
+                  ].map((tab) => {
+                    const active = filterTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setFilterTab(tab.id)}
+                        className={`relative flex-1 py-1.5 px-2.5 rounded-xl text-xs whitespace-nowrap transition-colors text-center cursor-pointer ${
+                          active
+                            ? 'text-link font-extrabold'
+                            : 'text-tertiary font-semibold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                        }`}
+                      >
+                        {active && <SlidingGlassPill layoutId="notif-filter-glass-pill" />}
+                        <span className="relative z-10">{tab.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

@@ -4,7 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import DashboardLayout from '@/layouts/DashboardLayout';
 import { MotionConfig } from 'framer-motion';
 import { MagnifyingGlass } from '@phosphor-icons/react';
-import { SkeletonPage } from '@/shared/ui';
+import { SkeletonPage, SlidingGlassPill } from '@/shared/ui';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/shared/ui/sheet';
 import useSort from '@/hooks/useSort';
 import useSearchQueryParam from '@/hooks/useSearchQueryParam';
@@ -834,7 +834,7 @@ const AdminPatients = () => {
 
             <div className="flex flex-wrap items-center gap-2">
               <div
-                className="rounded-2xl border border-surface-border bg-surface-subtle/70 p-1 grid grid-cols-3 sm:inline-flex gap-1 w-full sm:w-auto"
+                className="neu-inset rounded-2xl p-1.5 grid grid-cols-3 sm:inline-flex gap-1 w-full sm:w-auto"
                 role="group"
                 aria-label={t('admin.patients.filterAria')}
               >
@@ -846,13 +846,14 @@ const AdminPatients = () => {
                       type="button"
                       aria-pressed={isActive}
                       onClick={() => setFilter(item.id)}
-                      className={`min-h-[2.75rem] px-3.5 rounded-xl text-xs font-bold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                      className={`relative min-h-[2.5rem] px-3.5 rounded-xl text-xs tabular-nums transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                         isActive
-                          ? 'neu-btn-primary text-white dark:text-neu-fg'
-                          : 'text-txt-secondary dark:text-txt-darkSecondary hover:text-ink dark:hover:text-txt-darkPrimary'
+                          ? 'text-link font-extrabold'
+                          : 'text-txt-secondary dark:text-txt-darkSecondary font-bold hover:text-ink dark:hover:text-txt-darkPrimary'
                       }`}
                     >
-                      {t(item.labelKey)} ({statusCounts[item.id]})
+                      {isActive && <SlidingGlassPill layoutId="admin-patients-filter-pill" />}
+                      <span className="relative z-10">{t(item.labelKey)} ({statusCounts[item.id]})</span>
                     </button>
                   );
                 })}

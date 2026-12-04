@@ -20,6 +20,7 @@ import useBodyScrollLock from '@/hooks/useBodyScrollLock';
 import useBottomDrawerDrag from '@/hooks/useBottomDrawerDrag';
 import { markPresessionSubmitted } from '@/features/patient/utils/localState';
 import { buildPreSessionNotesSummary, mergePreSessionNotes } from '@/features/patient/utils/preSessionNotes';
+import { SlidingGlassPill } from '@/shared/ui';
 
 const CHECKLIST_ITEMS = [
   { key: 'id', labelKey: 'patient.preSession.prepId' },
@@ -404,19 +405,12 @@ const PreSessionUploadModal = ({ isOpen, onClose, request }) => {
                   </div>
                 </div>
 
-                {/* Sliding Pill 2-Tab Switcher */}
+                {/* Sliding Glass Pill 2-Tab Switcher */}
                 <div
                   role="tablist"
                   aria-label={t('patient.preSession.sectionsAria')}
-                  className="relative neu-inset p-1 rounded-xl grid grid-cols-2 border border-white/60 dark:border-white/5"
+                  className="neu-inset p-1.5 rounded-2xl grid grid-cols-2 gap-1"
                 >
-                  <motion.div
-                    aria-hidden="true"
-                    className="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-primary dark:bg-primary-400 shadow-sm"
-                    initial={false}
-                    animate={{ x: activeTab === 'checklist' ? '0%' : '100%' }}
-                    transition={{ duration: prefersReducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
-                  />
                   <button
                     type="button"
                     id="presession-tab-checklist"
@@ -424,13 +418,16 @@ const PreSessionUploadModal = ({ isOpen, onClose, request }) => {
                     aria-controls="presession-panel-checklist"
                     aria-selected={activeTab === 'checklist'}
                     onClick={() => switchTab('checklist')}
-                    className={`relative z-10 min-h-[2.25rem] py-1.5 px-2 rounded-lg text-xs font-extrabold transition-colors cursor-pointer select-none tabular-nums ${
+                    className={`relative min-h-[2.25rem] py-1.5 px-2 rounded-xl text-xs transition-colors cursor-pointer select-none tabular-nums ${
                       activeTab === 'checklist'
-                        ? 'text-white dark:text-neu-fg'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-link dark:hover:text-primary-400'
+                        ? 'text-link font-extrabold'
+                        : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
                     }`}
                   >
-                    {t('patient.preSession.tabPrep', { done: checkedCount, total: CHECKLIST_ITEMS.length })}
+                    {activeTab === 'checklist' && <SlidingGlassPill layoutId="presession-tab-pill" />}
+                    <span className="relative z-10">
+                      {t('patient.preSession.tabPrep', { done: checkedCount, total: CHECKLIST_ITEMS.length })}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -439,20 +436,17 @@ const PreSessionUploadModal = ({ isOpen, onClose, request }) => {
                     aria-controls="presession-panel-intake"
                     aria-selected={activeTab === 'intake'}
                     onClick={() => switchTab('intake')}
-                    className={`relative z-10 min-h-[2.25rem] py-1.5 px-2 rounded-lg text-xs font-extrabold transition-colors cursor-pointer select-none flex items-center justify-center gap-1.5 ${
+                    className={`relative min-h-[2.25rem] py-1.5 px-2 rounded-xl text-xs transition-colors cursor-pointer select-none flex items-center justify-center gap-1.5 ${
                       activeTab === 'intake'
-                        ? 'text-white dark:text-neu-fg'
-                        : 'text-slate-600 dark:text-slate-300 hover:text-link dark:hover:text-primary-400'
+                        ? 'text-link font-extrabold'
+                        : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
                     }`}
                   >
-                    <span>{t('patient.preSession.tabVitals')}</span>
+                    {activeTab === 'intake' && <SlidingGlassPill layoutId="presession-tab-pill" />}
+                    <span className="relative z-10">{t('patient.preSession.tabVitals')}</span>
                     {hasSubmittableData && (
                       <span
-                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                          activeTab === 'intake'
-                            ? 'bg-emerald-300 dark:bg-emerald-700'
-                            : 'bg-emerald-500'
-                        }`}
+                        className="relative z-10 w-1.5 h-1.5 rounded-full shrink-0 bg-emerald-500"
                         aria-hidden="true"
                       />
                     )}

@@ -26,6 +26,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { isSoundEnabled, setSoundEnabled, playToastSound } from '@/lib/audio';
 import PatientConsent from '@/features/patient/pages/Consent';
 import WebPushControl from '@/shared/navigation/WebPushControl';
+import { SlidingGlassPill } from '@/shared/ui';
 
 const COOKIE_STORAGE_KEY = 'mc_cookie_consent';
 
@@ -621,75 +622,64 @@ const SettingsPage = () => {
                   isLast
                 >
                   <div
-                    className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 w-full"
+                    className="neu-inset p-1.5 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-1.5 w-full"
                     role="group"
                     aria-label={t('settings.appearance.languageGroupAria')}
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLanguage('en');
-                        toast.success(t('settings.appearance.langSwitchedEn'));
-                      }}
-                      aria-pressed={language === 'en'}
-                      className={`text-left p-4 rounded-2xl transition-all cursor-pointer min-h-[2.75rem] flex items-center justify-between gap-3 ${
-                        language === 'en'
-                          ? 'neu-flat ring-2 ring-primary'
-                          : 'neu-inset opacity-85 hover:opacity-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-primary/10 text-link flex items-center justify-center shrink-0">
-                          <Globe className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-bold text-sm text-ink dark:text-white truncate">
-                            {t('settings.appearance.langEnglish')}
-                          </p>
-                          <p className="text-xs text-tertiary truncate">
-                            {t('settings.appearance.langEnglishSub')}
-                          </p>
-                        </div>
-                      </div>
-                      {language === 'en' && (
-                        <span className="w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center shrink-0">
-                          <Check className="w-3 h-3" />
-                        </span>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLanguage('tl');
-                        toast.success(t('settings.appearance.langSwitchedTl'));
-                      }}
-                      aria-pressed={language === 'tl'}
-                      className={`text-left p-4 rounded-2xl transition-all cursor-pointer min-h-[2.75rem] flex items-center justify-between gap-3 ${
-                        language === 'tl'
-                          ? 'neu-flat ring-2 ring-primary'
-                          : 'neu-inset opacity-85 hover:opacity-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-primary/10 text-link flex items-center justify-center shrink-0">
-                          <Globe className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="font-bold text-sm text-ink dark:text-white truncate">
-                            {t('settings.appearance.langTagalog')}
-                          </p>
-                          <p className="text-xs text-tertiary truncate">
-                            {t('settings.appearance.langTagalogSub')}
-                          </p>
-                        </div>
-                      </div>
-                      {language === 'tl' && (
-                        <span className="w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center shrink-0">
-                          <Check className="w-3 h-3" />
-                        </span>
-                      )}
-                    </button>
+                    {[
+                      {
+                        code: 'en',
+                        label: t('settings.appearance.langEnglish'),
+                        sub: t('settings.appearance.langEnglishSub'),
+                        toastMsg: t('settings.appearance.langSwitchedEn'),
+                      },
+                      {
+                        code: 'tl',
+                        label: t('settings.appearance.langTagalog'),
+                        sub: t('settings.appearance.langTagalogSub'),
+                        toastMsg: t('settings.appearance.langSwitchedTl'),
+                      },
+                    ].map((opt) => {
+                      const active = language === opt.code;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => {
+                            setLanguage(opt.code);
+                            toast.success(opt.toastMsg);
+                          }}
+                          aria-pressed={active}
+                          className={`relative text-left p-3.5 rounded-xl transition-colors cursor-pointer min-h-[2.75rem] flex items-center justify-between gap-3 ${
+                            active
+                              ? 'text-link'
+                              : 'text-tertiary hover:text-ink dark:hover:text-white'
+                          }`}
+                        >
+                          {active && <SlidingGlassPill layoutId="settings-language-pill" />}
+                          <div className="relative z-10 flex items-center gap-3 min-w-0">
+                            <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                              active ? 'bg-primary/12 text-link' : 'bg-slate-200/60 dark:bg-white/5 text-tertiary'
+                            }`}>
+                              <Globe className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className={`font-bold text-sm truncate ${active ? 'text-link font-extrabold' : 'text-ink dark:text-white'}`}>
+                                {opt.label}
+                              </p>
+                              <p className="text-xs text-tertiary truncate">
+                                {opt.sub}
+                              </p>
+                            </div>
+                          </div>
+                          {active && (
+                            <span className="relative z-10 w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center shrink-0">
+                              <Check className="w-3 h-3" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </SettingRow>
               </div>

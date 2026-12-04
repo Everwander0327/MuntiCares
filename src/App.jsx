@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster, useToasterStore, toast } from 'react-hot-toast';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
@@ -83,6 +83,23 @@ function AppContent() {
     return () => document.removeEventListener('pointerdown', handler);
   }, []);
 
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 768px)').matches
+      : true
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onChange = (e) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const toastPosition = isDesktop ? 'bottom-left' : 'top-center';
+
   // Enforce max 2 active toasts to prevent clutter while keeping buttery smooth transitions
   const { toasts } = useToasterStore();
   useEffect(() => {
@@ -164,12 +181,13 @@ function AppContent() {
       {user?.role === 'patient' && <Suspense fallback={null}><PatientTrackingMonitor /></Suspense>}
       {user?.role === 'patient' && <Suspense fallback={null}><PatientMatchPanel /></Suspense>}
       <Toaster
-        position="top-right"
+        position={toastPosition}
         gutter={8}
         containerStyle={{
           top: 'max(0.75rem, env(safe-area-inset-top, 12px))',
+          bottom: 'max(1rem, env(safe-area-inset-bottom, 16px))',
           right: 'max(0.75rem, env(safe-area-inset-right, 12px))',
-          left: 'max(0.75rem, env(safe-area-inset-left, 12px))',
+          left: 'max(1rem, env(safe-area-inset-left, 16px))',
           zIndex: 'var(--z-toast)',
           pointerEvents: 'none',
         }}
@@ -178,7 +196,7 @@ function AppContent() {
           removeDelay: 1000,
         }}
       >
-        {(t) => <NeumorphicToast t={t} />}
+        {(t) => <NeumorphicToast t={t} defaultPosition={toastPosition} />}
       </Toaster>
       </PatientMatchProvider>
       </CallProvider>

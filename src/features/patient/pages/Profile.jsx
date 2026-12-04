@@ -33,7 +33,7 @@ import toast from 'react-hot-toast';
 import { jsPDF } from 'jspdf';
 import { getSignedUrl } from '@/lib/supabaseHelpers';
 import { getFriendlyErrorMessage } from '@/lib/errorMessages';
-import { SkeletonPage, EmptyState } from '@/shared/ui';
+import { SkeletonPage, EmptyState, SlidingGlassPill } from '@/shared/ui';
 import { ProfilePhotoUpload, FhirExportModal, FhirImportModal } from '@/shared/components';
 import { buildIpsBundle } from '@/lib/fhir';
 import ProfileAddressModal from '@/features/patient/components/ProfileAddressModal';
@@ -1281,20 +1281,24 @@ const PatientProfile = () => {
                   { value: 'medical', icon: Stethoscope, label: t('patient.profile.tabMedical') },
                   { value: 'documents', icon: FolderOpen, label: t('patient.profile.tabDocuments') },
                   { value: 'history', icon: Clock, label: t('patient.profile.tabHistory') },
-                ].map(tab => (
-                  <Tabs.Trigger
-                    key={tab.value}
-                    value={tab.value}
-                    className={`min-h-[3.25rem] sm:min-h-[2.75rem] flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 px-1 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[0.6875rem] sm:text-sm font-bold leading-tight transition-all cursor-pointer select-none ${
-                      activeTab === tab.value
-                        ? 'neu-flat text-link font-black shadow-sm'
-                        : 'text-tertiary dark:text-tertiary hover:text-slate-800 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <tab.icon className={`w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0 ${activeTab === tab.value ? 'text-link' : 'text-tertiary'}`} />
-                    <span>{tab.label}</span>
-                  </Tabs.Trigger>
-                ))}
+                ].map(tab => {
+                  const isActive = activeTab === tab.value;
+                  return (
+                    <Tabs.Trigger
+                      key={tab.value}
+                      value={tab.value}
+                      className={`relative min-h-[3.25rem] sm:min-h-[2.75rem] flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 px-1 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[0.6875rem] sm:text-sm leading-tight transition-colors cursor-pointer select-none ${
+                        isActive
+                          ? 'text-link font-extrabold'
+                          : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                      }`}
+                    >
+                      {isActive && <SlidingGlassPill layoutId="patient-profile-tab-pill" />}
+                      <tab.icon className={`relative z-10 w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0 ${isActive ? 'text-link' : 'text-tertiary'}`} />
+                      <span className="relative z-10">{tab.label}</span>
+                    </Tabs.Trigger>
+                  );
+                })}
               </Tabs.List>
 
               {/* Overview Tab */}

@@ -19,7 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { supabase } from '@/lib/supabase';
-import { SkeletonPage, EmptyState } from '@/shared/ui';
+import { SkeletonPage, EmptyState, SlidingGlassPill } from '@/shared/ui';
 import { Link } from 'react-router-dom';
 import PatientRecordModal from '../components/PatientRecordModal';
 import CompleteVisitNotesModal from '../components/CompleteVisitNotesModal';
@@ -370,57 +370,34 @@ const ProviderPatients = () => {
 
             {/* DESKTOP / TABLET (hidden md:flex): Segmented Tabs on Left, Searchbox on Right */}
             <div className="hidden md:flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100/70 dark:bg-surface-dark border border-slate-200/80 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter('All')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                    statusFilter === 'All'
-                      ? 'neu-pressed bg-white dark:bg-blue-600 text-link dark:text-white shadow-sm'
-                      : 'text-tertiary hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span>{t('provider.patients.optAllLabel')}</span>
-                  <span className={`px-1.5 py-0.2 rounded text-2xs font-extrabold ${
-                    statusFilter === 'All' ? 'bg-blue-100 dark:bg-blue-800 text-link dark:text-white' : 'bg-slate-200/60 dark:bg-slate-800 text-tertiary'
-                  }`}>
-                    {stats.total}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter('Active')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                    statusFilter === 'Active'
-                      ? 'neu-pressed bg-white dark:bg-blue-600 text-link dark:text-white shadow-sm'
-                      : 'text-tertiary hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span>{t('provider.patients.tabActive')}</span>
-                  <span className={`px-1.5 py-0.2 rounded text-2xs font-extrabold ${
-                    statusFilter === 'Active' ? 'bg-blue-100 dark:bg-blue-800 text-link dark:text-white' : 'bg-slate-200/60 dark:bg-slate-800 text-tertiary'
-                  }`}>
-                    {stats.active}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setStatusFilter('Completed')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                    statusFilter === 'Completed'
-                      ? 'neu-pressed bg-white dark:bg-blue-600 text-link dark:text-white shadow-sm'
-                      : 'text-tertiary hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span>{t('provider.patients.tabCompleted')}</span>
-                  <span className={`px-1.5 py-0.2 rounded text-2xs font-extrabold ${
-                    statusFilter === 'Completed' ? 'bg-blue-100 dark:bg-blue-800 text-link dark:text-white' : 'bg-slate-200/60 dark:bg-slate-800 text-tertiary'
-                  }`}>
-                    {stats.completed}
-                  </span>
-                </button>
+              <div className="flex items-center gap-1 p-1.5 rounded-2xl neu-inset">
+                {[
+                  { value: 'All', label: t('provider.patients.optAllLabel'), count: stats.total },
+                  { value: 'Active', label: t('provider.patients.tabActive'), count: stats.active },
+                  { value: 'Completed', label: t('provider.patients.tabCompleted'), count: stats.completed },
+                ].map((opt) => {
+                  const isActive = statusFilter === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setStatusFilter(opt.value)}
+                      className={`relative px-3 py-1.5 rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                        isActive
+                          ? 'text-link font-extrabold'
+                          : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                      }`}
+                    >
+                      {isActive && <SlidingGlassPill layoutId="provider-patients-filter-pill" />}
+                      <span className="relative z-10">{opt.label}</span>
+                      <span className={`relative z-10 text-2xs font-extrabold tabular-nums ${
+                        isActive ? 'text-link' : 'text-tertiary/80'
+                      }`}>
+                        {opt.count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Compact Integrated Search Box for Desktop */}

@@ -20,7 +20,7 @@ import { useLanguage } from '@/contexts/LanguageContext';
 import { supabase } from '@/lib/supabase';
 import { isMissingColumnError } from '@/features/patient/utils/patientProfile';
 
-import { SkeletonPage } from '@/shared/ui';
+import { SkeletonPage, SlidingGlassPill } from '@/shared/ui';
 import toast from 'react-hot-toast';
 import { Link, useNavigate } from 'react-router-dom';
 import { ProfilePhotoUpload } from '@/shared/components';
@@ -436,25 +436,29 @@ const ProviderProfile = () => {
           transition={{ delay: 0.05 }}
         >
           <Tabs.Root value={activeTab} onValueChange={setActiveTab}>
-            <Tabs.List className="neu-inset p-1.5 rounded-xl mb-4 grid grid-cols-3 gap-1.5">
+            <Tabs.List className="neu-inset p-1.5 rounded-2xl mb-4 grid grid-cols-3 gap-1.5">
               {[
                 { value: 'overview', icon: User, label: t('provider.profile.tabOverview') },
                 { value: 'specializations', icon: Medal, label: t('provider.profile.tabServices', { count: profile.services.length }) },
                 { value: 'trust', icon: Shield, label: t('provider.profile.tabTrust') },
-              ].map(tab => (
-                <Tabs.Trigger
-                  key={tab.value}
-                  value={tab.value}
-                  className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all truncate cursor-pointer select-none ${
-                    activeTab === tab.value
-                      ? 'bg-primary text-white font-black shadow-sm'
-                      : 'text-tertiary dark:text-tertiary hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <tab.icon className={`w-3.5 h-3.5 shrink-0 ${activeTab === tab.value ? 'text-white' : 'text-tertiary'}`} />
-                  <span className="truncate">{tab.label}</span>
-                </Tabs.Trigger>
-              ))}
+              ].map(tab => {
+                const isActive = activeTab === tab.value;
+                return (
+                  <Tabs.Trigger
+                    key={tab.value}
+                    value={tab.value}
+                    className={`relative min-w-0 flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm transition-colors cursor-pointer select-none ${
+                      isActive
+                        ? 'text-link font-extrabold'
+                        : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                    }`}
+                  >
+                    {isActive && <SlidingGlassPill layoutId="provider-profile-tab-pill" />}
+                    <tab.icon className={`relative z-10 w-3.5 h-3.5 shrink-0 ${isActive ? 'text-link' : 'text-tertiary'}`} />
+                    <span className="relative z-10 truncate">{tab.label}</span>
+                  </Tabs.Trigger>
+                );
+              })}
             </Tabs.List>
 
             {/* Overview Tab: 2-Group Credential Hub (Read Mode) or Structured Form (Edit Mode) */}

@@ -21,6 +21,7 @@ import ProviderOnlineToggle, {
   ProviderPresenceBadge,
 } from '@/features/matching/components/ProviderOnlineToggle';
 import { useProviderOnlineStatus } from '@/features/matching/hooks/useProviderOnlineStatus';
+import { SlidingGlassPill } from '@/shared/ui';
 
 const ProfilePopover = ({ user, currentRole, onLogout }) => {
   const { language, setLanguage, t, translateRole } = useLanguage();
@@ -306,31 +307,29 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
                   <Globe className="w-4 h-4 shrink-0" />
                   <span>{t('popover.language')}</span>
                 </span>
-                <div className="neu-inset rounded-xl p-0.5 inline-flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setLanguage('en')}
-                    aria-pressed={language === 'en'}
-                    className={`px-2 py-1 rounded-lg text-[0.6875rem] font-extrabold transition-all cursor-pointer ${
-                      language === 'en'
-                        ? 'bg-primary text-white shadow-sm'
-                        : 'text-txt-secondary dark:text-txt-darkSecondary hover:text-ink dark:hover:text-white'
-                    }`}
-                  >
-                    EN
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLanguage('tl')}
-                    aria-pressed={language === 'tl'}
-                    className={`px-2 py-1 rounded-lg text-[0.6875rem] font-extrabold transition-all cursor-pointer ${
-                      language === 'tl'
-                        ? 'bg-primary text-white shadow-sm'
-                        : 'text-txt-secondary dark:text-txt-darkSecondary hover:text-ink dark:hover:text-white'
-                    }`}
-                  >
-                    TL
-                  </button>
+                <div className="neu-inset rounded-2xl p-1 inline-flex items-center gap-1">
+                  {[
+                    { code: 'en', label: 'EN' },
+                    { code: 'tl', label: 'TL' },
+                  ].map((opt) => {
+                    const active = language === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        onClick={() => setLanguage(opt.code)}
+                        aria-pressed={active}
+                        className={`relative px-2.5 py-1 rounded-xl text-[0.6875rem] font-extrabold transition-colors cursor-pointer ${
+                          active
+                            ? 'text-link'
+                            : 'text-txt-secondary dark:text-txt-darkSecondary hover:text-ink dark:hover:text-white'
+                        }`}
+                      >
+                        {active && <SlidingGlassPill layoutId="popover-lang-pill" />}
+                        <span className="relative z-10">{opt.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

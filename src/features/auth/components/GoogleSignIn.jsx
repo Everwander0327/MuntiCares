@@ -7,7 +7,7 @@ import { startGoogleSignIn } from '@/lib/googleAuth';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 
-export default function GoogleSignIn({ disabled = false, privacyAccepted }) {
+export default function GoogleSignIn({ disabled = false, privacyAccepted, consentSlot = null }) {
   const { language } = useLanguage();
   const consentId = useId();
   const errorId = useId();
@@ -67,16 +67,22 @@ export default function GoogleSignIn({ disabled = false, privacyAccepted }) {
         <span>{busy ? 'Connecting to Google…' : 'Continue with Google'}</span>
       </button>
 
-      {!sharedConsent && <label id={consentId} className="flex cursor-pointer items-start gap-2.5 rounded-lg text-xs leading-relaxed text-txt-secondary dark:text-txt-darkSecondary">
-        <input
-          type="checkbox"
-          className="mt-0.5 h-4 w-4 shrink-0 rounded border-surface-border accent-[var(--primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-          checked={accepted}
-          onChange={(event) => { setAccepted(event.target.checked); setError(''); }}
-          disabled={busy || disabled}
-        />
-        <span>I agree to the <a href="/privacy" target="_blank" rel="noreferrer" className="font-medium text-link underline decoration-current/40 underline-offset-2 hover:decoration-current">Privacy Notice</a> and <a href="/terms" target="_blank" rel="noreferrer" className="font-medium text-link underline decoration-current/40 underline-offset-2 hover:decoration-current">Terms of Service</a> for Google sign-in.</span>
-      </label>}
+      <div className="min-h-[2.5rem] flex flex-col justify-center">
+        {!sharedConsent ? (
+          <label id={consentId} className="flex cursor-pointer items-start gap-2.5 rounded-lg text-xs leading-snug text-txt-secondary dark:text-txt-darkSecondary">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-surface-border accent-[var(--primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              checked={accepted}
+              onChange={(event) => { setAccepted(event.target.checked); setError(''); }}
+              disabled={busy || disabled}
+            />
+            <span>I agree to the <a href="/privacy" target="_blank" rel="noreferrer" className="font-medium text-link underline decoration-current/40 underline-offset-2 hover:decoration-current">Privacy Notice</a> and <a href="/terms" target="_blank" rel="noreferrer" className="font-medium text-link underline decoration-current/40 underline-offset-2 hover:decoration-current">Terms of Service</a> for Google sign-in.</span>
+          </label>
+        ) : (
+          consentSlot
+        )}
+      </div>
       {error && <p id={errorId} role="alert" className="rounded-lg bg-danger/10 px-3 py-2.5 text-xs leading-relaxed text-danger dark:text-danger-dark">{error}</p>}
     </div>
   );

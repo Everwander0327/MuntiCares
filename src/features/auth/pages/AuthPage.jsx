@@ -6,7 +6,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { IMAGES } from '@/lib/images';
 import { Eye, EyeSlash } from '@phosphor-icons/react';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useGSAP } from '@gsap/react';
@@ -16,7 +16,7 @@ import { z } from 'zod';
 import confetti from 'canvas-confetti';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'react-hot-toast';
-import { FormInput, FormCheckbox, BrandLogo, BrandLoader } from '@/shared/ui';
+import { FormInput, FormCheckbox, BrandLogo, BrandLoader, SlidingGlassPill } from '@/shared/ui';
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -35,14 +35,14 @@ function resolveAuthDestination(userRole, redirectTarget) {
 
 const loginSchema = z.object({
   email: z.string().email('Enter a valid email address'),
-  password: z.string().min(6, 'At least 6 characters'),
+  password: z.string().min(6, 'At least 6 characters').max(16, 'Maximum 16 characters'),
 });
 
 const registerSchema = z.object({
   fullName: z.string().min(2, 'Enter your full name').regex(/^[a-zA-Z\s'-]+$/, 'Letters only'),
   email: z.string().email('Enter a valid email address'),
-  password: z.string().min(6, 'At least 6 characters'),
-  confirmPassword: z.string(),
+  password: z.string().min(6, 'At least 6 characters').max(16, 'Maximum 16 characters'),
+  confirmPassword: z.string().max(16, 'Maximum 16 characters'),
   privacyAccepted: z.literal(true, { message: 'Please accept the privacy notice to continue.' }),
 }).refine(data => data.password === data.confirmPassword, {
   message: 'Passwords do not match',
@@ -116,7 +116,7 @@ const AuthPage = () => {
   });
 
   const setPasswordForm = useForm({
-    resolver: zodResolver(z.object({ password: z.string().min(6, 'At least 6 characters') })),
+    resolver: zodResolver(z.object({ password: z.string().min(6, 'At least 6 characters').max(16, 'Maximum 16 characters') })),
     defaultValues: { password: '' },
   });
 
@@ -287,6 +287,7 @@ const AuthPage = () => {
               label="New Password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
+              maxLength={16}
               placeholder="••••••••"
               className="!py-2.5"
               error={setPasswordForm.formState.errors.password?.message}
@@ -319,12 +320,11 @@ const AuthPage = () => {
       return (
         <motion.div
           key="login"
-          initial={{ opacity: 0, x: -16 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: 16 }}
-          transition={{ duration: 0.35, ease: FLUID }}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: FLUID }}
         >
-          <form className="space-y-4" onSubmit={loginForm.handleSubmit(handleLogin)}>
+          <form className="space-y-3.5" onSubmit={loginForm.handleSubmit(handleLogin)}>
             <FormInput
               label="Email Address"
               type="email"
@@ -339,6 +339,7 @@ const AuthPage = () => {
               label="Password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
+              maxLength={16}
               placeholder="••••••••"
               className="!py-2.5"
               error={loginForm.formState.errors.password?.message}
@@ -346,7 +347,7 @@ const AuthPage = () => {
               {...loginForm.register('password')}
             />
 
-            <div className="flex items-center justify-between text-xs">
+            <div className="min-h-[2.5rem] flex items-center justify-between text-xs">
               <FormCheckbox label="Remember me" labelClassName="text-slate-800 dark:text-slate-200" {...loginForm.register('remember')} />
               <button
                 type="button"
@@ -366,7 +367,7 @@ const AuthPage = () => {
             <button
               type="submit"
               disabled={loading}
-              className={`neu-btn-primary w-full py-3.5 rounded-xl text-sm font-bold text-white shadow-md cursor-pointer active:scale-[0.99] transition-all ${loading ? 'opacity-70 cursor-not-allowed' : ''}`}
+              className={`neu-btn-primary w-full py-3 rounded-xl text-sm font-bold text-white shadow-md cursor-pointer active:scale-[0.99] transition-all ${loading ? 'opacity-70 cursor-not-allowed' : ''}`}
             >
               {loading ? 'Signing in...' : 'Sign In'}
             </button>
@@ -378,19 +379,17 @@ const AuthPage = () => {
     return (
       <motion.div
         key="register"
-        initial={{ opacity: 0, x: 16 }}
-        animate={{ opacity: 1, x: 0 }}
-        exit={{ opacity: 0, x: -16 }}
-        transition={{ duration: 0.35, ease: FLUID }}
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: FLUID }}
       >
         <form className="space-y-3.5" onSubmit={registerForm.handleSubmit(handleRegister)}>
-          {/* Form Fields (Icon-Free) */}
-          <div className="space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <FormInput
               label="Full Name"
               autoComplete="name"
               placeholder="Juan Dela Cruz"
-              className="!py-2"
+              className="!py-2.5"
               error={registerForm.formState.errors.fullName?.message}
               {...registerForm.register('fullName')}
             />
@@ -399,71 +398,57 @@ const AuthPage = () => {
               type="email"
               autoComplete="email"
               placeholder="juan@example.com"
-              className="!py-2"
+              className="!py-2.5"
               error={registerForm.formState.errors.email?.message}
               {...registerForm.register('email')}
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <FormInput
-                label="Password"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                placeholder="••••••••"
-                className="!py-2"
-                error={registerForm.formState.errors.password?.message}
-                rightElement={<PasswordToggle show={showPassword} onToggle={() => setShowPassword(!showPassword)} />}
-                {...registerForm.register('password')}
-              />
-              <FormInput
-                label="Confirm Password"
-                type={showConfirmPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                placeholder="••••••••"
-                className="!py-2"
-                error={registerForm.formState.errors.confirmPassword?.message}
-                rightElement={<PasswordToggle show={showConfirmPassword} onToggle={() => setShowConfirmPassword(!showConfirmPassword)} />}
-                {...registerForm.register('confirmPassword')}
-              />
-            </div>
           </div>
 
-          {watchPassword && (
-            <div>
-              <div className="flex gap-1">
-                {[1, 2, 3, 4, 5].map((i) => (
-                  <div
-                    key={i}
-                    className={`h-1 flex-1 rounded-full transition-all duration-700 ease-fluid ${i <= strength ? strengthColors[strength] : 'bg-slate-200 dark:bg-slate-700'
-                      }`}
-                  />
-                ))}
-              </div>
-              <p className={`text-xs font-medium text-right mt-1 ${strength <= 2 ? 'text-red-400' : strength <= 3 ? 'text-yellow-400' : 'text-green-400'
-                }`}>
-                {strengthLabels[strength]}
-              </p>
-            </div>
-          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <FormInput
+              label="Password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              maxLength={16}
+              placeholder="••••••••"
+              className="!py-2.5"
+              error={registerForm.formState.errors.password?.message}
+              rightElement={<PasswordToggle show={showPassword} onToggle={() => setShowPassword(!showPassword)} />}
+              {...registerForm.register('password')}
+            />
+            <FormInput
+              label="Confirm Password"
+              type={showConfirmPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              maxLength={16}
+              placeholder="••••••••"
+              className="!py-2.5"
+              error={registerForm.formState.errors.confirmPassword?.message}
+              rightElement={<PasswordToggle show={showConfirmPassword} onToggle={() => setShowConfirmPassword(!showConfirmPassword)} />}
+              {...registerForm.register('confirmPassword')}
+            />
+          </div>
 
-          <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/60 dark:bg-slate-900/40 p-3">
-            <label htmlFor="register-privacy" className="flex items-start gap-2.5 cursor-pointer">
-              <input
-                id="register-privacy"
-                type="checkbox"
-                aria-invalid={Boolean(registerForm.formState.errors.privacyAccepted)}
-                aria-describedby={
-                  registerForm.formState.errors.privacyAccepted ? 'register-privacy-error' : undefined
-                }
-                className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 dark:border-slate-600 accent-[var(--primary)]"
-                {...registerForm.register('privacyAccepted')}
-              />
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-300 leading-relaxed">
-                I agree to MuntiCares storing the details I provide &mdash; contact info, address, and care details &mdash; to coordinate my home care securely under privacy guidelines.
-              </span>
-            </label>
-            {registerForm.formState.errors.privacyAccepted && (
-              <p id="register-privacy-error" className="mt-1 text-xs font-medium text-danger dark:text-danger-dark">
-                {registerForm.formState.errors.privacyAccepted.message}
+          <div className="min-h-[2.5rem] flex flex-col justify-center">
+            {watchPassword ? (
+              <div>
+                <div className="flex gap-1">
+                  {[1, 2, 3, 4, 5].map((i) => (
+                    <div
+                      key={i}
+                      className={`h-1 flex-1 rounded-full transition-all duration-700 ease-fluid ${i <= strength ? strengthColors[strength] : 'bg-slate-200 dark:bg-slate-700'
+                        }`}
+                    />
+                  ))}
+                </div>
+                <p className={`text-xs font-medium text-right mt-1 ${strength <= 2 ? 'text-red-400' : strength <= 3 ? 'text-yellow-400' : 'text-green-400'
+                  }`}>
+                  {strengthLabels[strength]}
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-tertiary">
+                Use 6&ndash;16 characters with a mix of letters and numbers.
               </p>
             )}
           </div>
@@ -477,7 +462,7 @@ const AuthPage = () => {
           <button
             type="submit"
             disabled={loading}
-            className={`neu-btn-primary w-full py-3.5 rounded-xl text-sm font-bold text-white shadow-md cursor-pointer active:scale-[0.99] transition-all ${loading ? 'opacity-70 cursor-not-allowed' : ''}`}
+            className={`neu-btn-primary w-full py-3 rounded-xl text-sm font-bold text-white shadow-md cursor-pointer active:scale-[0.99] transition-all ${loading ? 'opacity-70 cursor-not-allowed' : ''}`}
           >
             {loading ? 'Creating Account...' : 'Create Account'}
           </button>
@@ -560,35 +545,34 @@ const AuthPage = () => {
             {showSetup ? <AccountSetup embedded key={signupEmail || user?.id} signupEmail={signupEmail || undefined} onVerified={() => setSignupEmail(null)} onBack={() => setSignupEmail(null)} /> : <>
             {/* Top Switcher: Clean Segment Control */}
             {!pendingSetPassword && (
-              <div className="flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-300/70 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => { setMode('login'); setError(''); }}
-                  className={`flex-1 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                    mode === 'login'
-                      ? 'bg-white dark:bg-slate-800 text-link font-black shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  Login
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setMode('register'); setError(''); }}
-                  className={`flex-1 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                    mode === 'register'
-                      ? 'bg-white dark:bg-slate-800 text-link font-black shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  Register
-                </button>
+              <div className="neu-inset flex p-1.5 rounded-2xl gap-1">
+                {[
+                  { id: 'login', label: 'Login' },
+                  { id: 'register', label: 'Register' },
+                ].map((tab) => {
+                  const active = mode === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => { setMode(tab.id); setError(''); }}
+                      className={`relative flex-1 py-2 rounded-xl text-xs sm:text-sm transition-colors cursor-pointer ${
+                        active
+                          ? 'text-link font-extrabold'
+                          : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
+                      }`}
+                    >
+                      {active && <SlidingGlassPill layoutId="auth-mode-pill" />}
+                      <span className="relative z-10">{tab.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
             {/* Form Container Card */}
             <motion.div
-              className={`rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 sm:p-7 shadow-xl ${
+              className={`rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 sm:p-7 shadow-xl flex flex-col sm:min-h-[37.5rem] ${
                 shake ? 'animate-shake' : ''
               }`}
               initial={{ opacity: 0, y: 16 }}
@@ -599,41 +583,66 @@ const AuthPage = () => {
                 <h1 className="font-display font-extrabold text-xl sm:text-2xl text-slate-900 dark:text-white tracking-tight">
                   {mode === 'login' ? 'Welcome back' : 'Create an Account'}
                 </h1>
-                <p className="text-xs sm:text-sm text-tertiary mt-0.5">
+                <p className="text-xs sm:text-sm text-tertiary mt-0.5 truncate">
                   {mode === 'login'
                     ? 'Sign in to access your healthcare portal.'
                     : 'Register to connect with verified home care.'}
                 </p>
               </div>
 
-              <AnimatePresence mode="wait">
+              <div className="flex-1">
                 {formContent(mode === 'login')}
-              </AnimatePresence>
-              {!pendingSetPassword && <GoogleSignIn disabled={loading} privacyAccepted={mode === 'register' ? registerForm.watch('privacyAccepted') : undefined} />}
+              </div>
 
-              {!pendingSetPassword && mode === 'login' && (
-                <div className="pt-4 mt-2 border-t border-slate-100 dark:border-slate-800/80 text-center">
-                  <button
-                    type="button"
-                    onClick={() => { setMode('register'); setError(''); }}
-                    className="text-xs sm:text-sm font-bold text-link hover:underline transition-colors"
-                  >
-                    New here? Create an account
-                  </button>
-                </div>
-              )}
+              <div className="mt-auto">
+                {!pendingSetPassword && (
+                  <GoogleSignIn
+                    disabled={loading}
+                    privacyAccepted={mode === 'register' ? registerForm.watch('privacyAccepted') : undefined}
+                    consentSlot={
+                      mode === 'register' ? (
+                        <div>
+                          <label htmlFor="register-privacy" className="flex cursor-pointer items-start gap-2.5 rounded-lg text-xs leading-snug text-txt-secondary dark:text-txt-darkSecondary">
+                            <input
+                              id="register-privacy"
+                              type="checkbox"
+                              aria-invalid={Boolean(registerForm.formState.errors.privacyAccepted)}
+                              aria-describedby={
+                                registerForm.formState.errors.privacyAccepted ? 'register-privacy-error' : undefined
+                              }
+                              className="mt-0.5 h-4 w-4 shrink-0 rounded border-surface-border accent-[var(--primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                              {...registerForm.register('privacyAccepted')}
+                            />
+                            <span>
+                              I agree to MuntiCares storing my details under the{' '}
+                              <a href="/privacy" target="_blank" rel="noreferrer" className="font-medium text-link underline decoration-current/40 underline-offset-2 hover:decoration-current">Privacy Notice</a>
+                              {' '}and{' '}
+                              <a href="/terms" target="_blank" rel="noreferrer" className="font-medium text-link underline decoration-current/40 underline-offset-2 hover:decoration-current">Terms of Service</a>.
+                            </span>
+                          </label>
+                          {registerForm.formState.errors.privacyAccepted && (
+                            <p id="register-privacy-error" className="mt-1 text-xs font-medium text-danger dark:text-danger-dark">
+                              {registerForm.formState.errors.privacyAccepted.message}
+                            </p>
+                          )}
+                        </div>
+                      ) : null
+                    }
+                  />
+                )}
 
-              {!pendingSetPassword && mode === 'register' && (
-                <div className="pt-4 mt-2 border-t border-slate-100 dark:border-slate-800/80 text-center">
-                  <button
-                    type="button"
-                    onClick={() => { setMode('login'); setError(''); }}
-                    className="text-xs sm:text-sm font-bold text-link hover:underline transition-colors"
-                  >
-                    Already have an account? Sign in
-                  </button>
-                </div>
-              )}
+                {!pendingSetPassword && (
+                  <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800/80 text-center">
+                    <button
+                      type="button"
+                      onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); }}
+                      className="text-xs sm:text-sm font-bold text-link hover:underline transition-colors cursor-pointer"
+                    >
+                      {mode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}
+                    </button>
+                  </div>
+                )}
+              </div>
             </motion.div>
             </>}
           </div>

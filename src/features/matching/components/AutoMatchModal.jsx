@@ -10,6 +10,7 @@ import {
   DialogOverlay,
   DialogDescription,
 } from '@/shared/ui/dialog';
+import { SlidingGlassPill } from '@/shared/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useOptionalTheme } from '@/contexts/ThemeContext';
@@ -716,7 +717,7 @@ export default function AutoMatchModal({
               <div
                 role="tablist"
                 aria-label={t('patient.autoMatch.whenStepLabel')}
-                className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-match-surface border border-match-border"
+                className="neu-inset grid grid-cols-2 gap-1 p-1 rounded-2xl"
               >
                 <button
                   type="button"
@@ -724,15 +725,18 @@ export default function AutoMatchModal({
                   aria-selected={mode === 'now'}
                   data-testid="auto-match-mode-now"
                   onClick={() => handleModeSwitch('now')}
-                  className={`py-1.5 px-2.5 rounded-[10px] text-xs font-display font-semibold transition-all cursor-pointer ${
+                  className={`relative py-1.5 px-2.5 rounded-xl text-xs font-display transition-colors cursor-pointer ${
                     mode === 'now'
-                      ? 'bg-match-primary text-match-on-primary shadow-sm'
-                      : 'text-match-muted hover:text-match-ink'
+                      ? 'text-link font-extrabold'
+                      : 'text-match-muted font-semibold hover:text-match-ink'
                   } ${FOCUS_RING_CLASS}`}
                 >
-                  {isAfterHoursToday
-                    ? t('patient.autoMatch.careNextOpeningTab')
-                    : t('patient.autoMatch.careNowTab')}
+                  {mode === 'now' && <SlidingGlassPill layoutId="automatch-mode-pill" />}
+                  <span className="relative z-10">
+                    {isAfterHoursToday
+                      ? t('patient.autoMatch.careNextOpeningTab')
+                      : t('patient.autoMatch.careNowTab')}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -740,13 +744,14 @@ export default function AutoMatchModal({
                   aria-selected={mode === 'later'}
                   data-testid="auto-match-mode-later"
                   onClick={() => handleModeSwitch('later')}
-                  className={`py-1.5 px-2.5 rounded-[10px] text-xs font-display font-semibold transition-all cursor-pointer ${
+                  className={`relative py-1.5 px-2.5 rounded-xl text-xs font-display transition-colors cursor-pointer ${
                     mode === 'later'
-                      ? 'bg-match-primary text-match-on-primary shadow-sm'
-                      : 'text-match-muted hover:text-match-ink'
+                      ? 'text-link font-extrabold'
+                      : 'text-match-muted font-semibold hover:text-match-ink'
                   } ${FOCUS_RING_CLASS}`}
                 >
-                  {t('patient.autoMatch.scheduleLaterTab')}
+                  {mode === 'later' && <SlidingGlassPill layoutId="automatch-mode-pill" />}
+                  <span className="relative z-10">{t('patient.autoMatch.scheduleLaterTab')}</span>
                 </button>
               </div>
 
@@ -938,7 +943,7 @@ export default function AutoMatchModal({
                     role="tablist"
                     aria-label={t('patient.autoMatch.preferredTimeLabel')}
                     data-testid="auto-match-slot-period-tabs"
-                    className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-match-surface border border-match-border"
+                    className="neu-inset grid grid-cols-2 gap-1 p-1 rounded-2xl"
                   >
                     <button
                       type="button"
@@ -946,16 +951,19 @@ export default function AutoMatchModal({
                       aria-selected={slotPeriod === 'morning'}
                       data-testid="auto-match-period-morning"
                       onClick={() => setSlotPeriod('morning')}
-                      className={`py-1 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`relative py-1 px-2 rounded-xl text-[11px] transition-colors cursor-pointer ${
                         slotPeriod === 'morning'
-                          ? 'bg-match-bg text-match-ink border border-match-border shadow-xs'
-                          : 'text-match-muted hover:text-match-ink'
+                          ? 'text-link font-extrabold'
+                          : 'text-match-muted font-semibold hover:text-match-ink'
                       } ${FOCUS_RING_CLASS}`}
                     >
-                      {t('patient.providers.periodSlotsOpen', {
-                        period: t('patient.providers.morningPeriod'),
-                        count: morningSlots.length,
-                      })}
+                      {slotPeriod === 'morning' && <SlidingGlassPill layoutId="automatch-period-pill" />}
+                      <span className="relative z-10">
+                        {t('patient.providers.periodSlotsOpen', {
+                          period: t('patient.providers.morningPeriod'),
+                          count: morningSlots.length,
+                        })}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -963,16 +971,19 @@ export default function AutoMatchModal({
                       aria-selected={slotPeriod === 'afternoon'}
                       data-testid="auto-match-period-afternoon"
                       onClick={() => setSlotPeriod('afternoon')}
-                      className={`py-1 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                      className={`relative py-1 px-2 rounded-xl text-[11px] transition-colors cursor-pointer ${
                         slotPeriod === 'afternoon'
-                          ? 'bg-match-bg text-match-ink border border-match-border shadow-xs'
-                          : 'text-match-muted hover:text-match-ink'
+                          ? 'text-link font-extrabold'
+                          : 'text-match-muted font-semibold hover:text-match-ink'
                       } ${FOCUS_RING_CLASS}`}
                     >
-                      {t('patient.providers.periodSlotsOpen', {
-                        period: t('patient.providers.afternoonPeriod'),
-                        count: afternoonSlots.length,
-                      })}
+                      {slotPeriod === 'afternoon' && <SlidingGlassPill layoutId="automatch-period-pill" />}
+                      <span className="relative z-10">
+                        {t('patient.providers.periodSlotsOpen', {
+                          period: t('patient.providers.afternoonPeriod'),
+                          count: afternoonSlots.length,
+                        })}
+                      </span>
                     </button>
                   </div>
                 )}

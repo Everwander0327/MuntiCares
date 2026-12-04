@@ -24,7 +24,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import useSearchQueryParam from '@/hooks/useSearchQueryParam';
-import { SkeletonPage, EmptyState } from '@/shared/ui';
+import { SkeletonPage, EmptyState, SlidingGlassPill } from '@/shared/ui';
 import {
   normalizeEventLink,
   isExternalEventLink,
@@ -443,7 +443,7 @@ const AdminAnnouncements = () => {
                 <div
                   role="group"
                   aria-label={t('admin.announcements.typeAria')}
-                  className="neu-inset p-1 rounded-xl inline-flex items-center gap-1 self-start sm:self-auto shrink-0"
+                  className="neu-inset p-1.5 rounded-2xl inline-flex items-center gap-1 self-start sm:self-auto shrink-0"
                 >
                   <button
                     type="button"
@@ -452,14 +452,15 @@ const AdminAnnouncements = () => {
                       setComposerMode('broadcast');
                       setConfirmSend(false);
                     }}
-                    className={`min-h-[2.375rem] px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                    className={`relative min-h-[2.375rem] px-3 rounded-xl text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                       composerMode === 'broadcast'
-                        ? 'neu-btn-primary text-white dark:text-neu-fg shadow-sm'
-                        : 'text-tertiary hover:text-ink dark:hover:text-white'
+                        ? 'text-link font-extrabold'
+                        : 'text-tertiary font-bold hover:text-ink dark:hover:text-white'
                     }`}
                   >
-                    <Megaphone className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{t('admin.announcements.modeBroadcast')}</span>
+                    {composerMode === 'broadcast' && <SlidingGlassPill layoutId="admin-announcements-mode-pill" />}
+                    <Megaphone className="relative z-10 w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="relative z-10">{t('admin.announcements.modeBroadcast')}</span>
                   </button>
                   <button
                     type="button"
@@ -471,14 +472,15 @@ const AdminAnnouncements = () => {
                       }
                       setConfirmSend(false);
                     }}
-                    className={`min-h-[2.375rem] px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                    className={`relative min-h-[2.375rem] px-3 rounded-xl text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                       composerMode === 'event'
-                        ? 'neu-btn-primary text-white dark:text-neu-fg shadow-sm'
-                        : 'text-tertiary hover:text-ink dark:hover:text-white'
+                        ? 'text-link font-extrabold'
+                        : 'text-tertiary font-bold hover:text-ink dark:hover:text-white'
                     }`}
                   >
-                    <CalendarPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{t('admin.announcements.modeEvent')}</span>
+                    {composerMode === 'event' && <SlidingGlassPill layoutId="admin-announcements-mode-pill" />}
+                    <CalendarPlus className="relative z-10 w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="relative z-10">{t('admin.announcements.modeEvent')}</span>
                   </button>
                 </div>
               </div>

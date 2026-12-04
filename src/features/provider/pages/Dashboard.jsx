@@ -28,7 +28,7 @@ import toast from 'react-hot-toast';
 
 import { Link, useNavigate } from 'react-router-dom';
 import useCountUp from '@/hooks/useCountUp';
-import { SkeletonPage } from '@/shared/ui';
+import { SkeletonPage, SlidingGlassPill } from '@/shared/ui';
 import { ReviewCard } from '@/shared/components';
 import ProviderVerificationBanner from '../components/ProviderVerificationBanner';
 import { useProviderVerification } from '../lib/useProviderVerification';
@@ -875,7 +875,7 @@ const ProviderDashboard = () => {
               </h2>
 
               {/* Desktop Filter Tabs (hidden on mobile, visible on md and up) */}
-              <div className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-slate-100/70 dark:bg-surface-dark border border-slate-200/80 dark:border-slate-800 overflow-x-auto no-scrollbar">
+              <div className="hidden md:flex items-center gap-1 p-1.5 rounded-2xl neu-inset overflow-x-auto no-scrollbar">
                 {[
                   { key: 'all', label: t('provider.dashboard.filterAll'), count: recentRequests.length },
                   { key: 'completed', label: t('provider.dashboard.filterCompleted'), count: recentRequests.filter(r => r.status === 'Completed').length },
@@ -888,15 +888,16 @@ const ProviderDashboard = () => {
                       key={tab.key}
                       type="button"
                       onClick={() => { setRequestsFilter(tab.key); setRequestsPage(1); }}
-                      className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                      className={`relative px-2.5 sm:px-3 py-1.5 rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 ${
                         isActive
-                          ? 'neu-pressed bg-white dark:bg-blue-600 text-link dark:text-white shadow-sm'
-                          : 'text-tertiary hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/40 dark:hover:bg-slate-800/40'
+                          ? 'text-link font-extrabold'
+                          : 'text-tertiary font-bold hover:text-txt-primary dark:hover:text-txt-darkPrimary'
                       }`}
                     >
-                      <span>{tab.label}</span>
-                      <span className={`px-1.5 py-0.2 rounded text-2xs font-extrabold ${
-                        isActive ? 'bg-blue-100 dark:bg-blue-800 text-link dark:text-white' : 'bg-slate-200/60 dark:bg-slate-800 text-tertiary'
+                      {isActive && <SlidingGlassPill layoutId="provider-dash-filter-pill" />}
+                      <span className="relative z-10">{tab.label}</span>
+                      <span className={`relative z-10 text-2xs font-extrabold tabular-nums ${
+                        isActive ? 'text-link' : 'text-tertiary/80'
                       }`}>
                         {tab.count}
                       </span>

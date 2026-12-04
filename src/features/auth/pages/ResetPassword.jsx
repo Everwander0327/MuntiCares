@@ -17,8 +17,8 @@ const requestSchema = z.object({
 });
 
 const resetSchema = z.object({
-  password: z.string().min(6, 'At least 6 characters'),
-  confirmPassword: z.string(),
+  password: z.string().min(6, 'At least 6 characters').max(16, 'Maximum 16 characters'),
+  confirmPassword: z.string().max(16, 'Maximum 16 characters'),
 }).refine((data) => data.password === data.confirmPassword, {
   message: 'Passwords do not match',
   path: ['confirmPassword'],
@@ -178,6 +178,7 @@ const ResetPassword = () => {
               label="New Password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
+              maxLength={16}
               placeholder="••••••••"
               className="!py-2.5"
               error={resetForm.formState.errors.password?.message}
@@ -188,6 +189,7 @@ const ResetPassword = () => {
               label="Confirm Password"
               type={showConfirmPassword ? 'text' : 'password'}
               autoComplete="new-password"
+              maxLength={16}
               placeholder="••••••••"
               className="!py-2.5"
               error={resetForm.formState.errors.confirmPassword?.message}
