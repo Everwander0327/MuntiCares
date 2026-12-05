@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -11,6 +12,7 @@ const AutoMatchModal = lazy(() => import('./AutoMatchModal'));
 const VisitDestinationModal = lazy(() =>
   import('@/features/tracking/components/VisitDestinationModal')
 );
+const IDLE_LAUNCHER_PATHS = new Set(['/patient/dashboard', '/patient/providers']);
 
 /**
  * App-shell host for the compact floating radar launcher,
@@ -20,6 +22,7 @@ export default function PatientMatchPanel() {
   const ctx = usePatientMatch();
   const { user } = useAuth();
   const { t } = useLanguage();
+  const { pathname } = useLocation();
 
   const [patientHome, setPatientHome] = useState(null);
   const [visitDestination, setVisitDestination] = useState(null);
@@ -89,6 +92,11 @@ export default function PatientMatchPanel() {
   if (!ctx) return null;
 
   if (!ctx.isWaitingOpen && !ctx.isFormOpen) {
+    const hasActiveMatch =
+      ctx.activeMatch?.status === 'searching' || ctx.activeMatch?.status === 'matched';
+    if (!hasActiveMatch && !IDLE_LAUNCHER_PATHS.has(pathname.replace(/\/+$/, ''))) {
+      return null;
+    }
     return (
       <FloatingRadarLauncher
         activeMatch={ctx.activeMatch}

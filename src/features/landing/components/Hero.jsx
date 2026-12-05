@@ -13,7 +13,7 @@ const Hero = () => {
     <section
       id="hero"
       ref={sectionRef}
-      className="relative overflow-hidden min-h-[calc(100dvh-4rem)] sm:min-h-[calc(100dvh-4.5rem)] flex items-center justify-center pt-8 sm:pt-12 pb-16 md:pb-24 text-center"
+      className="relative overflow-hidden min-h-[100dvh] flex items-center justify-center pt-[calc(5.75rem+env(safe-area-inset-top,0px))] sm:pt-[calc(6.5rem+env(safe-area-inset-top,0px))] pb-16 md:pb-24 text-center"
       aria-label="Hero banner"
     >
       {/* Cinematic full-bleed backdrop with theme-aware wash */}

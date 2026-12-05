@@ -85,7 +85,7 @@ describe('PatientMatchWaitingView & FloatingRadarLauncher', () => {
     document.body.classList.remove('modal-open');
   });
 
-  it('renders a non-modal compact 348px floating card on desktop (>= 1024px) without scroll lock and closes on Escape', () => {
+  it('renders a non-modal compact 356px floating card on desktop (>= 1024px) without scroll lock and closes on Escape', () => {
     setViewportDesktop(true);
     const onKeepInBackground = vi.fn();
 
@@ -101,19 +101,19 @@ describe('PatientMatchWaitingView & FloatingRadarLauncher', () => {
 
     const card = screen.getByTestId('auto-match-waiting');
     expect(card.tagName).toBe('ASIDE');
-    expect(card.className).toContain('w-[348px]');
+    expect(card.className).toContain('w-[356px]');
     expect(card.className).toContain('mc-neu-sheet');
     expect(document.body.classList.contains('modal-open')).toBe(false);
-    expect(screen.getByTestId('neighborhood-radar')).toHaveAttribute('data-status', 'searching');
-    expect(screen.getByTestId('auto-match-milestones').querySelectorAll('li')).toHaveLength(3);
+    expect(screen.getByTestId('auto-match-scan-bar')).toHaveAttribute('data-status', 'searching');
     expect(screen.getByTestId('auto-match-elapsed')).toHaveTextContent('0:42');
-    // Telemetry uses real dispatch_round rather than fabricated "X of 6" counts
-    expect(screen.getByTestId('auto-match-dispatch-telemetry')).toHaveTextContent(
-      'patient.autoMatch.dispatchRoundChecking:{"round":1}'
+    // Status uses real match_requests telemetry rather than fabricated "X of 6" counts
+    expect(screen.getByTestId('auto-match-status')).toHaveTextContent(
+      'patient.autoMatch.statusCheckingArea:{"area":"Cupang"}'
     );
-    expect(screen.getByTestId('auto-match-dispatch-telemetry').textContent).not.toContain(
+    expect(screen.getByTestId('auto-match-status').textContent).not.toContain(
       'radarNotifiedCount'
     );
+    expect(screen.getByTestId('auto-match-summary')).toHaveTextContent('Nursing Care');
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onKeepInBackground).toHaveBeenCalledTimes(1);
@@ -134,7 +134,7 @@ describe('PatientMatchWaitingView & FloatingRadarLauncher', () => {
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(document.body.classList.contains('modal-open')).toBe(true);
-    expect(screen.getByTestId('neighborhood-radar')).toHaveAttribute('data-status', 'searching');
+    expect(screen.getByTestId('auto-match-scan-bar')).toHaveAttribute('data-status', 'searching');
     expect(screen.getByTestId('auto-match-elapsed')).toHaveTextContent('0:24');
   });
 
@@ -202,7 +202,7 @@ describe('PatientMatchWaitingView & FloatingRadarLauncher', () => {
     }
 
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/patient/dashboard']}>
         <PatientMatchProvider>
           <FormProbe />
           <PatientMatchPanel />
@@ -216,6 +216,41 @@ describe('PatientMatchWaitingView & FloatingRadarLauncher', () => {
     await waitFor(() => {
       expect(screen.getByTestId('form-open-state')).toHaveTextContent('open');
     });
+  });
+
+  it('shows the idle Find Caregiver button only on dashboard and find provider pages', async () => {
+    setViewportDesktop(true);
+    getActiveMatchRequestMock.mockResolvedValue(null);
+
+    render(
+      <MemoryRouter initialEntries={['/patient/dashboard']}>
+        <PatientMatchProvider>
+          <nav>
+            <Link to="/patient/providers">Providers</Link>
+            <Link to="/patient/messages">Messages</Link>
+            <Link to="/patient/requests">Requests</Link>
+          </nav>
+          <Routes>
+            <Route path="/patient/dashboard" element={<div>Dashboard</div>} />
+            <Route path="/patient/providers" element={<div>Providers Page</div>} />
+            <Route path="/patient/messages" element={<div>Messages Page</div>} />
+            <Route path="/patient/requests" element={<div>Requests Page</div>} />
+          </Routes>
+          <PatientMatchPanel />
+        </PatientMatchProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByTestId('radar-floating-btn')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Providers'));
+    expect(screen.getByTestId('radar-floating-btn')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Messages'));
+    expect(screen.queryByTestId('radar-floating-btn')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Requests'));
+    expect(screen.queryByTestId('radar-floating-btn')).not.toBeInTheDocument();
   });
 
   it('renders matched state with caregiver name, verified badge, and explicit View my requests CTA', () => {
@@ -351,7 +386,7 @@ describe('PatientMatchWaitingView & FloatingRadarLauncher', () => {
     }
 
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/patient/dashboard']}>
         <PatientMatchProvider>
           <ContextHarness />
           <PatientMatchPanel />

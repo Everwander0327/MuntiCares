@@ -10,3 +10,4 @@ export * from './sheet';
 export * from './skeleton';
 export { default as Skeleton } from './skeleton';
 export * from './sliding-glass-pill';
+export * from './liquid-glass-surface';

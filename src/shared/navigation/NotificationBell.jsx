@@ -19,7 +19,7 @@ import { formatLocalizedDate, formatLocalizedTime, translate, translateServiceNa
 import { supabase } from '@/lib/supabase';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { SlidingGlassPill } from '@/shared/ui';
+import { SlidingGlassPill, LiquidGlassSurface } from '@/shared/ui';
 
 const playChime = () => {
   try {
@@ -429,10 +429,14 @@ const NotificationBell = () => {
         const newlyAdded = activeNotifs.filter(
           n => !seenToastIds.has(n.id) && !prevNotifsRef.current.items.some(pn => pn.id === n.id)
         );
-        if (newlyAdded.length > 0) playChime();
+        const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
+        const toToast = newlyAdded.filter((notif) => !notif.link || currentPath !== notif.link);
+        if (toToast.length > 0) playChime();
         newlyAdded.forEach(notif => {
           seenToastIds.add(notif.id);
-          toast(`${notif.title}: ${notif.message}`, { id: `bell-${notif.id}` });
+          if (!notif.link || currentPath !== notif.link) {
+            toast(`${notif.title}: ${notif.message}`, { id: `bell-${notif.id}` });
+          }
           // Message text is PHI: it stays inside the app, the OS tray gets a pointer only.
         });
       } else {
@@ -536,7 +540,6 @@ const NotificationBell = () => {
     const nextRead = Array.from(new Set([...existingRead, ...allIds]));
     localStorage.setItem(`read_notifs_${user.id}`, JSON.stringify(nextRead));
     setUnreadCount(0);
-    toast.success(t('notif.markedAllRead'));
   };
 
   const clearAllNotifications = (e) => {
@@ -548,7 +551,6 @@ const NotificationBell = () => {
     localStorage.setItem(`dismissed_notifs_${user.id}`, JSON.stringify(nextDismissed));
     setNotifications([]);
     setUnreadCount(0);
-    toast.success(t('notif.clearedAll'));
   };
 
   const handleNotifClick = (notif) => {
@@ -609,8 +611,8 @@ const NotificationBell = () => {
         aria-expanded={isOpen}
         aria-haspopup="dialog"
         aria-label={unreadCount > 0 ? `${t('notif.header')} (${t('notif.newCount', { count: unreadCount })})` : t('notif.header')}
-        className={`neu-btn w-11 h-11 transition-all relative rounded-2xl flex items-center justify-center cursor-pointer ${
-          isOpen ? 'neu-pressed text-link shadow-inner' : 'text-txt-secondary dark:text-txt-darkSecondary hover:text-link'
+        className={`mc-liquid-glass-btn w-11 h-11 relative rounded-2xl flex items-center justify-center cursor-pointer ${
+          isOpen ? 'mc-liquid-glass-btn--active text-link' : 'text-txt-secondary dark:text-txt-darkSecondary hover:text-link'
         }`}
       >
         <Bell className="w-5 h-5" aria-hidden="true" />
@@ -634,29 +636,29 @@ const NotificationBell = () => {
             key="notification-dropdown-panel"
             role="dialog"
             aria-label={t('notif.header')}
-            className="fixed neu-flat rounded-3xl overflow-hidden transform-gpu will-change-transform border border-white/60 dark:border-white/10"
+            className="fixed rounded-3xl overflow-hidden"
             style={{ 
               top: panelPos.top, 
               right: panelPos.right, 
               width: panelPos.width || 392, 
               maxHeight: 'calc(100dvh - 5.5rem)',
               zIndex: 'var(--z-popover)',
-              contain: 'paint layout'
             }}
             initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.98 }}
             transition={{ duration: prefersReducedMotion ? 0.01 : 0.18, ease: [0.32, 0.72, 0, 1] }}
           >
-            <div ref={panelRef} className="w-full h-full flex flex-col">
+            <LiquidGlassSurface variant="popover" />
+            <div ref={panelRef} className="relative z-10 w-full h-full flex flex-col">
               {/* Header */}
-              <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-200/70 dark:border-white/10 shrink-0">
+              <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-ink/[0.08] dark:border-white/[0.1] shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <h2 className="font-display font-extrabold text-base text-txt-primary dark:text-txt-darkPrimary tracking-tight truncate">
                     {t('notif.header')}
                   </h2>
                   {unreadCount > 0 && (
-                    <span className="neu-inset whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-full text-2xs font-bold uppercase tracking-wider text-link">
+                    <span className="mc-liquid-glass-track whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-full text-2xs font-bold uppercase tracking-wider text-link">
                       {t('notif.newCount', { count: unreadCount })}
                     </span>
                   )}
@@ -668,7 +670,7 @@ const NotificationBell = () => {
                       setIsOpen(false);
                       window.dispatchEvent(new Event('munticares-open-weekly-updates'));
                     }}
-                    className="neu-btn whitespace-nowrap shrink-0 px-3.5 h-8 rounded-xl text-xs font-bold text-link transition-all cursor-pointer active:scale-95"
+                    className="mc-liquid-glass-btn whitespace-nowrap shrink-0 px-3.5 h-8 rounded-xl text-xs font-bold text-link cursor-pointer active:scale-95"
                     title={t('notif.updatesTitle')}
                   >
                     {t('notif.updatesBtn')}
@@ -681,7 +683,7 @@ const NotificationBell = () => {
                 <div
                   role="tablist"
                   aria-label={t('notif.header')}
-                  className="neu-inset p-1.5 rounded-2xl flex items-center gap-1"
+                  className="mc-liquid-glass-track p-1.5 rounded-2xl flex items-center gap-1"
                 >
                   {[
                     { id: 'all', label: t('notif.tabAll', { count: notifications.length }) },
@@ -745,8 +747,8 @@ const NotificationBell = () => {
                           }}
                           className={`relative rounded-2xl transition-all group ${
                             isUnread 
-                              ? 'neu-flat-sm ring-1 ring-primary/20 dark:ring-primary-400/25' 
-                              : 'neu-inset opacity-90 hover:opacity-100'
+                              ? 'bg-white/60 dark:bg-white/[0.08] border border-white/75 dark:border-white/15 shadow-sm ring-1 ring-primary/20 dark:ring-primary-400/25' 
+                              : 'mc-liquid-glass-track opacity-90 hover:opacity-100'
                           }`}
                         >
                           <button
@@ -754,7 +756,7 @@ const NotificationBell = () => {
                             onClick={() => handleNotifClick(notif)}
                             className="w-full text-left p-3.5 pr-11 flex items-start gap-3 rounded-2xl cursor-pointer active:scale-[0.99] transition-transform"
                           >
-                            <div className={`w-9 h-9 rounded-xl neu-flat-sm flex items-center justify-center shrink-0 mt-0.5 ${toneClass}`} aria-hidden="true">
+                            <div className={`w-9 h-9 rounded-xl border border-white/60 dark:border-white/10 flex items-center justify-center shrink-0 mt-0.5 ${toneClass}`} aria-hidden="true">
                               {getNotifIcon(notif.type)}
                             </div>
                             <div className="flex-1 min-w-0">
@@ -798,12 +800,12 @@ const NotificationBell = () => {
                   </AnimatePresence>
                 ) : (
                   <motion.div 
-                    key="empty-notifs" className="neu-inset p-8 rounded-2xl text-center"
+                    key="empty-notifs" className="mc-liquid-glass-track p-8 rounded-2xl text-center"
                     initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
                   >
-                    <div className="w-11 h-11 rounded-2xl neu-flat-sm bg-success-soft dark:bg-success-darkSoft flex items-center justify-center mx-auto mb-2.5 text-success dark:text-success-dark">
+                    <div className="w-11 h-11 rounded-2xl mc-liquid-glass-btn bg-success-soft/80 dark:bg-success-darkSoft/80 flex items-center justify-center mx-auto mb-2.5 text-success dark:text-success-dark">
                       <CheckCircle className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <p className="text-sm text-txt-primary dark:text-txt-darkPrimary font-bold">{t('notif.emptyTitle')}</p>
@@ -814,7 +816,7 @@ const NotificationBell = () => {
 
               {/* Footer */}
               {notifications.length > 0 && (
-                <div className="px-4 sm:px-5 py-3 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 text-xs font-medium shrink-0">
+                <div className="px-4 sm:px-5 py-3 border-t border-ink/[0.08] dark:border-white/[0.1] flex items-center justify-between gap-2 text-xs font-medium shrink-0">
                   <span className="text-tertiary truncate">
                     {notifications.length === 1
                       ? t('notif.footerCountOne', { shown: filteredNotifications.length, total: notifications.length })

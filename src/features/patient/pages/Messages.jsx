@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import DashboardLayout from '@/layouts/DashboardLayout';
 import { useAuth } from '@/contexts/AuthContext';
@@ -134,6 +134,11 @@ const PatientMessages = () => {
 
   useBodyScrollLock(view === 'chat' && !isDesktop);
 
+  const handleAutoStartCallConsumed = useCallback(() => {
+    setAutoStartVideo(false);
+    setAutoStartCall(null);
+  }, []);
+
   const handleSelect = (partner) => {
     setSelectedPartner(partner);
     setView('chat');
@@ -208,6 +213,7 @@ const PatientMessages = () => {
                   otherUser={selectedPartner}
                   autoStartVideo={autoStartVideo}
                   autoStartCall={autoStartCall}
+                  onAutoStartCallConsumed={handleAutoStartCallConsumed}
                 />
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-tertiary">
@@ -237,11 +243,13 @@ const PatientMessages = () => {
               className="fixed inset-0 z-[60] bg-surface-shell flex flex-col w-screen h-[100dvh] max-h-[100dvh] overflow-hidden"
             >
               <ChatWindow
+                key={selectedPartner.id}
                 currentUser={currentUserData}
                 otherUser={selectedPartner}
                 onBack={handleBack}
                 autoStartVideo={autoStartVideo}
                 autoStartCall={autoStartCall}
+                onAutoStartCallConsumed={handleAutoStartCallConsumed}
               />
             </motion.div>
           )}

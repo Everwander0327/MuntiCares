@@ -109,14 +109,14 @@ const ResetPassword = () => {
 
   if (!authInitialized) {
     return (
-      <div className="min-h-[calc(100dvh-4rem)] sm:min-h-[calc(100dvh-4.5rem)] w-full bg-secondary dark:bg-slate-950 flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] w-full bg-secondary dark:bg-slate-950 flex items-center justify-center p-6">
         <BrandLoader size={56} label="Preparing password reset" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-[calc(100dvh-4rem)] sm:min-h-[calc(100dvh-4.5rem)] w-full bg-secondary dark:bg-slate-950 flex items-center justify-center p-6 sm:p-10">
+    <div className="min-h-[100dvh] w-full bg-secondary dark:bg-slate-950 flex items-center justify-center px-6 pb-6 pt-[calc(5.5rem+env(safe-area-inset-top,0px))] sm:px-10 sm:pb-10 sm:pt-[calc(6.25rem+env(safe-area-inset-top,0px))]">
       <div className="w-full max-w-md rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 sm:p-7 shadow-xl">
         <div className="mb-4 text-center">
           <h1 className="font-display font-extrabold text-xl sm:text-2xl text-slate-900 dark:text-white tracking-tight">

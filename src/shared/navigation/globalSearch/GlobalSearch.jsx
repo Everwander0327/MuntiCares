@@ -443,10 +443,8 @@ const GlobalSearch = ({ currentRole, links, authUser, onNavigate, onLogout }) =>
         {t('nav.search.ariaLabel')}
       </label>
       <div
-        className={`neu-inset dark:bg-surface-darkAlt w-full h-10 sm:h-11 rounded-2xl px-3.5 flex items-center gap-2.5 text-xs transition-all border ${
-          searchOpen
-            ? 'border-primary/40 ring-2 ring-primary/20 shadow-[inset_2px_3px_6px_rgba(23,40,59,0.12),inset_-2px_-2px_5px_rgba(255,255,255,0.9)] dark:shadow-[inset_2px_3px_6px_rgba(0,0,0,0.7),inset_-2px_-2px_5px_rgba(255,255,255,0.04)]'
-            : 'border-slate-200/70 dark:border-white/5 hover:border-slate-300 dark:hover:border-white/10 shadow-[inset_1.5px_2px_4px_rgba(23,40,59,0.08),inset_-1.5px_-1.5px_3px_rgba(255,255,255,0.85)] dark:shadow-[inset_2px_2px_5px_rgba(0,0,0,0.55),inset_-1px_-1px_3px_rgba(255,255,255,0.03)]'
+        className={`mc-liquid-glass-well w-full h-10 sm:h-11 rounded-2xl px-3.5 flex items-center gap-2.5 text-xs transition-all ${
+          searchOpen ? 'mc-liquid-glass-well--open' : ''
         }`}
       >
         <MagnifyingGlass
@@ -477,7 +475,7 @@ const GlobalSearch = ({ currentRole, links, authUser, onNavigate, onLogout }) =>
           }}
           onKeyDown={handleInputKeyDown}
           placeholder={placeholderText}
-          className="bg-transparent border-none outline-none text-xs text-txt-primary dark:text-txt-darkPrimary placeholder-txt-secondary/60 dark:placeholder-txt-darkSecondary/60 w-full focus:outline-none"
+          className="bg-transparent border-none outline-none text-xs text-txt-primary dark:text-txt-darkPrimary placeholder-txt-secondary dark:placeholder-txt-darkSecondary/80 w-full focus:outline-none"
         />
         {searchQuery && (
           <button
@@ -506,7 +504,7 @@ const GlobalSearch = ({ currentRole, links, authUser, onNavigate, onLogout }) =>
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
             transition={{ duration: reducedMotion ? 0 : 0.15, ease: 'easeOut' }}
-            className="absolute top-full left-0 right-0 mt-2 neu-flat rounded-2xl shadow-xl overflow-hidden p-2 z-50 max-h-[26rem] overflow-y-auto"
+            className="absolute top-full left-0 right-0 mt-2 mc-liquid-glass-popover rounded-2xl overflow-hidden p-2 z-50 max-h-[26rem] overflow-y-auto"
           >
             {sections.map((section, secIdx) => (
               <div

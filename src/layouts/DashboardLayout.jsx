@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, createContext, useCont
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
 import { NotificationBell, MobileNavItem, ProfilePopover, GlobalSearch, clearSearchCache } from '@/shared/navigation';
-import { BrandLogo } from '@/shared/ui';
+import { BrandLogo, LiquidGlassSurface } from '@/shared/ui';
 import { WeeklyUpdatesModal } from '@/shared/feedback';
 import { useTheme } from '@/contexts/ThemeContext';
 import {
@@ -23,22 +23,61 @@ import {
   ChatCircle,
   Megaphone,
   User,
+  ShieldCheck,
+  SlidersHorizontal,
 } from '@phosphor-icons/react';
 import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { usePresence } from '@/contexts/PresenceContext';
+import { useProviderOnlineStatus } from '@/features/matching/hooks/useProviderOnlineStatus';
+import { ProviderPresenceBadge } from '@/features/matching/components/ProviderOnlineToggle';
 import { liveUserRowToAction } from './liveUserSync';
 import toast from 'react-hot-toast';
 
 const DashboardLayoutContext = createContext(false);
 
-const SidebarItem = ({ icon, label, to, active, onClick, badge, collapsed }) => {
+const SidebarPortalTooltip = ({ tooltip, label }) =>
+  createPortal(
+    <AnimatePresence>
+      {tooltip && (
+        <span style={tooltip} className="fixed z-popover -translate-y-1/2 pointer-events-none">
+          <motion.span
+            role="tooltip"
+            initial={{ opacity: 0, x: -6, scale: 0.96 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -4, scale: 0.96 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="block whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white shadow-lg dark:bg-slate-100 dark:text-slate-900"
+          >
+            {label}
+          </motion.span>
+        </span>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+
+const formatBadgeCount = (count) => {
+  if (count > 99) return '99+';
+  return String(count).padStart(2, '0');
+};
+
+const SidebarItem = ({ icon, label, to, active, onClick, badge, badgeTone = 'primary', collapsed }) => {
   const [tooltip, setTooltip] = useState(null);
+  useEffect(() => {
+    if (!collapsed) setTooltip(null);
+  }, [collapsed]);
   const showTooltip = (event) => {
     if (!collapsed || !window.matchMedia('(min-width: 1024px)').matches) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    setTooltip({ left: rect.right + 8, top: rect.top + rect.height / 2 });
+    setTooltip({ left: rect.right + 10, top: rect.top + rect.height / 2 });
   };
+  const badgeToneClass =
+    badgeTone === 'warning'
+      ? 'bg-warning text-white dark:bg-warning-dark dark:text-ink'
+      : 'bg-primary text-on-primary';
+
   return (<>
   <Link
     to={to}
@@ -50,76 +89,51 @@ const SidebarItem = ({ icon, label, to, active, onClick, badge, collapsed }) => 
     onFocus={showTooltip}
     onBlur={() => setTooltip(null)}
     onKeyDown={(event) => { if (event.key === 'Escape') setTooltip(null); }}
-    className={`group flex items-center gap-3 min-h-[2.75rem] relative transition-colors duration-200 ${
-      collapsed
-        ? 'lg:w-full lg:h-11 lg:px-0 lg:justify-center px-3.5 py-2.5 rounded-2xl lg:rounded-none'
-        : 'px-3.5 py-2.5 rounded-2xl'
-    } ${
+    className={`group flex items-center gap-3 min-h-[2.5rem] px-[0.6875rem] py-2 rounded-xl relative overflow-hidden transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
       active
         ? 'text-link font-bold'
-        : `text-txt-secondary dark:text-txt-darkSecondary hover:text-link dark:hover:text-link ${
-            collapsed ? 'hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] lg:hover:bg-transparent' : 'hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06]'
-          }`
+        : 'text-txt-secondary dark:text-txt-darkSecondary hover:text-txt-primary dark:hover:text-txt-darkPrimary hover:bg-ink/[0.045] dark:hover:bg-white/[0.07]'
     }`}
   >
     {active && (
-      <>
-        <motion.span
-          layoutId="sidebar-active-tint"
-          transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
-          aria-hidden="true"
-          className={`absolute inset-0 rounded-2xl bg-primary/10 dark:bg-primary-400/15 pointer-events-none ${collapsed ? 'lg:hidden' : ''}`}
-        />
-        <motion.span
-          layoutId="sidebar-active-indicator"
-          transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
-          aria-hidden="true"
-          className={`absolute pointer-events-none bg-primary dark:bg-primary-400 w-1 rounded-full ${
-            collapsed
-              ? 'left-1.5 top-2.5 bottom-2.5 lg:left-2 lg:top-2 lg:bottom-2'
-              : 'left-1.5 top-2.5 bottom-2.5'
-          }`}
-        />
-      </>
+      <motion.span
+        layoutId="sidebar-active-tint"
+        transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
+        aria-hidden="true"
+        className="mc-liquid-glass-active-pill absolute inset-0 rounded-xl pointer-events-none"
+      />
     )}
     <span className="relative z-10 flex items-center justify-center shrink-0">
       {React.cloneElement(icon, {
-        className: 'w-5 h-5 shrink-0 transition-transform duration-200 ease-fluid group-hover:scale-105 group-active:scale-95',
+        className: 'w-[1.125rem] h-[1.125rem] shrink-0 transition-transform duration-150 ease-fluid group-hover:scale-105 group-active:scale-95',
         weight: active ? 'fill' : 'regular',
         'aria-hidden': true,
       })}
-      {badge > 0 && collapsed && (
-        <span className="hidden lg:flex absolute -top-1.5 -right-2 min-w-[1.125rem] h-[1.125rem] rounded-full items-center justify-center text-xs font-black px-1 shadow-sm tabular-nums bg-[#BC3030] dark:bg-[#F4918B] text-white dark:text-[#3C1B1A] scale-90">
+      {badge > 0 && (
+        <span
+          aria-hidden="true"
+          className={`hidden lg:flex absolute -top-1.5 -right-2 min-w-[1rem] h-[1rem] rounded-md items-center justify-center text-[0.625rem] font-extrabold px-1 shadow-sm tabular-nums pointer-events-none transition-[opacity,transform] duration-200 ease-fluid motion-reduce:transition-none ${badgeToneClass} ${
+            collapsed ? 'opacity-100 scale-100 delay-100' : 'opacity-0 scale-75'
+          }`}
+        >
           {badge > 9 ? '9+' : badge}
         </span>
       )}
     </span>
-    <span className={`relative z-10 text-sm flex-1 truncate ${collapsed ? 'lg:sr-only' : ''} ${active ? 'font-bold' : 'font-semibold'}`}>{label}</span>
-    {badge > 0 && (
-      <span className={`relative z-10 ${collapsed ? 'lg:hidden' : ''} min-w-[1.25rem] h-[1.25rem] rounded-full flex items-center justify-center text-xs font-black px-1.5 shadow-sm tabular-nums bg-[#BC3030] dark:bg-[#F4918B] text-white dark:text-[#3C1B1A]`}>
-        {badge > 9 ? '9+' : badge}
-      </span>
-    )}
-  </Link>
-  {collapsed && createPortal(
-    <AnimatePresence>
-      {tooltip && (
-        <span style={tooltip} className="fixed z-popover -translate-y-1/2 pointer-events-none">
-          <motion.span
-            role="tooltip"
-            initial={{ opacity: 0, x: -6, scale: 0.96 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: -4, scale: 0.96 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className="block whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white shadow-lg dark:bg-slate-100 dark:text-slate-900"
-          >
-            {label}
-          </motion.span>
+    <span
+      className={`relative z-10 flex items-center gap-2 min-w-[9rem] flex-1 transition-[opacity,visibility] duration-200 ease-fluid motion-reduce:transition-none ${
+        collapsed ? 'lg:opacity-0 lg:invisible lg:pointer-events-none' : 'lg:opacity-100 lg:visible'
+      }`}
+    >
+      <span className={`text-[0.8125rem] flex-1 min-w-0 truncate ${active ? 'font-bold' : 'font-semibold'}`}>{label}</span>
+      {badge > 0 && (
+        <span className={`min-w-[1.5rem] h-[1.375rem] rounded-md flex items-center justify-center text-[0.6875rem] font-extrabold px-1.5 shrink-0 tabular-nums ${badgeToneClass}`}>
+          {formatBadgeCount(badge)}
         </span>
       )}
-    </AnimatePresence>,
-    document.body
-  )}
+    </span>
+  </Link>
+  {collapsed && <SidebarPortalTooltip tooltip={tooltip} label={label} />}
   </>);
 };
 
@@ -146,12 +160,13 @@ const DashboardShell = ({ children, role = 'patient' }) => {
   const [isDesktopCollapsed, setIsDesktopCollapsed] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [unreadMsgCount, setUnreadMsgCount] = useState(0);
+  const [profileTooltip, setProfileTooltip] = useState(null);
   const location = useLocation();
   const navigate = useNavigate();
   const { t, formatDate, translateRole } = useLanguage();
   const { user: authUser, logout, updateUser } = useAuth();
+  const presence = usePresence();
   const [currentUserProfile, setCurrentUserProfile] = useState(() => authUser);
-  const mainRef = useRef(null);
   const channelRef = useRef(null);
   const latestAuthUserRef = useRef(authUser);
   latestAuthUserRef.current = authUser;
@@ -285,38 +300,59 @@ const DashboardShell = ({ children, role = 'patient' }) => {
   }, [authUser?.id, updateUser, logout, navigate, t]);
 
   const toggleDesktopCollapse = () => {
+    setProfileTooltip(null);
     setIsDesktopCollapsed((collapsed) => !collapsed);
   };
 
   const patientLinks = [
-    { icon: <SquaresFour />, label: t('nav.patient.dashboard'), shortLabel: t('nav.patient.dashboardShort'), primary: true, to: '/patient/dashboard', group: 'main' },
-    { icon: <MagnifyingGlass />, label: t('nav.patient.providers'), shortLabel: t('nav.patient.providersShort'), to: '/patient/providers', group: 'main' },
-    { icon: <FileText />, label: t('nav.patient.requests'), shortLabel: t('nav.patient.requestsShort'), badgeKey: 'requests', to: '/patient/requests', group: 'main' },
-    { icon: <ChatCircle />, label: t('nav.patient.messages'), shortLabel: t('nav.patient.messagesShort'), badgeKey: 'messages', to: '/patient/messages', group: 'main' },
-    { icon: <User />, label: t('nav.patient.profile'), shortLabel: t('nav.patient.profileShort'), to: '/patient/profile', group: 'main' },
+    { icon: <SquaresFour />, label: t('nav.patient.dashboard'), shortLabel: t('nav.patient.dashboardShort'), primary: true, to: '/patient/dashboard', group: 'main', mobile: true },
+    { icon: <MagnifyingGlass />, label: t('nav.patient.providers'), shortLabel: t('nav.patient.providersShort'), to: '/patient/providers', group: 'main', mobile: true },
+    { icon: <FileText />, label: t('nav.patient.requests'), shortLabel: t('nav.patient.requestsShort'), badgeKey: 'requests', badgeTone: 'warning', to: '/patient/requests', group: 'main', mobile: true },
+    { icon: <ChatCircle />, label: t('nav.patient.messages'), shortLabel: t('nav.patient.messagesShort'), badgeKey: 'messages', badgeTone: 'primary', to: '/patient/messages', group: 'main', mobile: true },
+    { icon: <ShieldCheck />, label: t('nav.patient.consent'), shortLabel: t('nav.patient.consent'), to: '/patient/consent', group: 'account', mobile: false },
+    { icon: <User />, label: t('nav.patient.profile'), shortLabel: t('nav.patient.profileShort'), to: '/patient/profile', group: 'account', mobile: true },
+    { icon: <SlidersHorizontal />, label: t('nav.patient.settings'), shortLabel: t('nav.patient.settings'), to: '/patient/settings', group: 'account', mobile: false },
   ];
 
   const providerLinks = [
-    { icon: <SquaresFour />, label: t('nav.provider.dashboard'), shortLabel: t('nav.provider.dashboardShort'), primary: true, to: '/provider/dashboard', group: 'main' },
-    { icon: <Bell />, label: t('nav.provider.requests'), shortLabel: t('nav.provider.requestsShort'), badgeKey: 'requests', to: '/provider/requests', group: 'main' },
-    { icon: <Users />, label: t('nav.provider.patients'), shortLabel: t('nav.provider.patientsShort'), to: '/provider/patients', group: 'main' },
-    { icon: <CalendarDots />, label: t('nav.provider.schedule'), shortLabel: t('nav.provider.scheduleShort'), to: '/provider/schedule', group: 'main' },
-    { icon: <ChatCircle />, label: t('nav.provider.messages'), shortLabel: t('nav.provider.messagesShort'), badgeKey: 'messages', to: '/provider/messages', group: 'main' },
+    { icon: <SquaresFour />, label: t('nav.provider.dashboard'), shortLabel: t('nav.provider.dashboardShort'), primary: true, to: '/provider/dashboard', group: 'main', mobile: true },
+    { icon: <Bell />, label: t('nav.provider.requests'), shortLabel: t('nav.provider.requestsShort'), badgeKey: 'requests', badgeTone: 'warning', to: '/provider/requests', group: 'main', mobile: true },
+    { icon: <Users />, label: t('nav.provider.patients'), shortLabel: t('nav.provider.patientsShort'), to: '/provider/patients', group: 'main', mobile: true },
+    { icon: <CalendarDots />, label: t('nav.provider.schedule'), shortLabel: t('nav.provider.scheduleShort'), to: '/provider/schedule', group: 'main', mobile: true },
+    { icon: <ChatCircle />, label: t('nav.provider.messages'), shortLabel: t('nav.provider.messagesShort'), badgeKey: 'messages', badgeTone: 'primary', to: '/provider/messages', group: 'main', mobile: true },
+    { icon: <User />, label: t('nav.provider.profile'), shortLabel: t('nav.provider.profile'), to: '/provider/profile', group: 'account', mobile: false },
+    { icon: <SlidersHorizontal />, label: t('nav.provider.settings'), shortLabel: t('nav.provider.settings'), to: '/provider/settings', group: 'account', mobile: false },
   ];
 
   const adminLinks = [
-    { icon: <SquaresFour />, label: t('nav.admin.dashboard'), shortLabel: t('nav.admin.dashboardShort'), primary: true, to: '/admin/dashboard', group: 'main' },
-    { icon: <Users />, label: t('nav.admin.patients'), shortLabel: t('nav.admin.patientsShort'), to: '/admin/patients', group: 'main' },
-    { icon: <Briefcase />, label: t('nav.admin.providers'), shortLabel: t('nav.admin.providersShort'), to: '/admin/providers', group: 'main' },
-    { icon: <FileText />, label: t('nav.admin.requests'), shortLabel: t('nav.admin.requestsShort'), badgeKey: 'requests', to: '/admin/requests', group: 'main' },
-    { icon: <Megaphone />, label: t('nav.admin.announcements'), shortLabel: t('nav.admin.announcementsShort'), to: '/admin/announcements', group: 'main' },
+    { icon: <SquaresFour />, label: t('nav.admin.dashboard'), shortLabel: t('nav.admin.dashboardShort'), primary: true, to: '/admin/dashboard', group: 'main', mobile: true },
+    { icon: <Users />, label: t('nav.admin.patients'), shortLabel: t('nav.admin.patientsShort'), to: '/admin/patients', group: 'main', mobile: true },
+    { icon: <Briefcase />, label: t('nav.admin.providers'), shortLabel: t('nav.admin.providersShort'), to: '/admin/providers', group: 'main', mobile: true },
+    { icon: <FileText />, label: t('nav.admin.requests'), shortLabel: t('nav.admin.requestsShort'), badgeKey: 'requests', badgeTone: 'warning', to: '/admin/requests', group: 'main', mobile: true },
+    { icon: <Megaphone />, label: t('nav.admin.announcements'), shortLabel: t('nav.admin.announcementsShort'), to: '/admin/announcements', group: 'main', mobile: true },
+    { icon: <User />, label: t('nav.admin.profile'), shortLabel: t('nav.admin.profile'), to: '/admin/profile', group: 'account', mobile: false },
+    { icon: <SlidersHorizontal />, label: t('nav.admin.settings'), shortLabel: t('nav.admin.settings'), to: '/admin/settings', group: 'account', mobile: false },
   ];
 
   // Use the actual logged in user data, fallback to dummy info if not available
   const currentRole = currentUserProfile?.role || role;
+  const providerOnline = useProviderOnlineStatus({ enabled: currentRole === 'provider' });
+  const hasPresenceStatus = currentRole === 'provider' || currentRole === 'patient';
+  const currentOnline =
+    currentRole === 'provider'
+      ? providerOnline.isOnline
+      : presence
+      ? presence.isSelfOnline
+      : true;
   const links = currentRole === 'patient' ? patientLinks : currentRole === 'provider' ? providerLinks : adminLinks;
   const mainLinks = links.filter(l => l.group !== 'account');
   const accountLinks = links.filter(l => l.group === 'account');
+  const secondaryGroupLabel =
+    currentRole === 'provider'
+      ? t('nav.sidebar.providerSpace')
+      : currentRole === 'admin'
+      ? t('nav.sidebar.adminSpace')
+      : t('nav.sidebar.patientSpace');
 
   const getInitials = (name) => {
     if (!name) return 'U';
@@ -329,7 +365,7 @@ const DashboardShell = ({ children, role = 'patient' }) => {
     admin: { name: 'Admin User', initials: 'AD', badge: translateRole('admin') },
   };
 
-  const { reducedMotion, uiScale } = useTheme();
+  const { reducedMotion } = useTheme();
 
   const fetchWeeklyUpdates = useCallback(async ({ autoOpen = false } = {}) => {
     if (!authUser?.id || currentRole === 'admin') return;
@@ -474,83 +510,18 @@ const DashboardShell = ({ children, role = 'patient' }) => {
     };
   }, [authUser, fetchCounts]);
 
-  // Auto-hide mobile bottom nav & auto-collapse top bar on scroll down or input typing/focus
+  // Hide mobile bottom nav only while typing on a mobile virtual keyboard; keep top bar & bottom nav visible while scrolling
   const [isMobileNavVisible, setIsMobileNavVisible] = useState(true);
-  const [isTopBarVisible, setIsTopBarVisible] = useState(true);
-  const lastScrollTopRef = useRef(0);
 
   useEffect(() => {
-    // Show nav & top bar whenever route changes
     setIsMobileNavVisible(true);
-    setIsTopBarVisible(true);
-    lastScrollTopRef.current = 0;
   }, [location.pathname]);
 
   useEffect(() => {
-    const mainEl = mainRef.current;
-    if (!mainEl) return;
-
-    let ticking = false;
-
-    const handleScrollEvent = (currentScrollTop) => {
-      // 1. Always keep visible near the top of the container
-      if (currentScrollTop <= 25) {
-        setIsMobileNavVisible(true);
-        setIsTopBarVisible(true);
-        lastScrollTopRef.current = currentScrollTop;
-        return;
-      }
-
-      // Ignore iOS rubber-band overscroll at page bottom
-      if (mainEl && currentScrollTop > (mainEl.scrollHeight - mainEl.clientHeight - 20)) {
-        return;
-      }
-
-      const delta = currentScrollTop - lastScrollTopRef.current;
-
-      // Filter out tiny micro-jitters
-      if (Math.abs(delta) < 8) return;
-
-      if (delta > 0 && currentScrollTop > 40) {
-        // Scrolling down past 40px -> collapse top bar & hide bottom nav
-        setIsMobileNavVisible(false);
-        setIsTopBarVisible(false);
-      } else if (delta < 0) {
-        // Scrolling up -> reveal top bar & show bottom nav
-        setIsMobileNavVisible(true);
-        setIsTopBarVisible(true);
-      }
-
-      lastScrollTopRef.current = currentScrollTop;
-    };
-
-    const handleScroll = (e) => {
-      // Ignore scroll events originating from portals, modals, sheets, or dropdowns
-      const target = e?.target;
-      if (target && target !== window && target !== document && target !== mainEl) {
-        return;
-      }
-      // If a modal/dialog is currently open, prevent background top bar or bottom nav from collapsing
-      if (document.querySelector('[role="dialog"]') || document.querySelector('[data-state="open"]')) {
-        return;
-      }
-
-      if (!ticking) {
-        window.requestAnimationFrame(() => {
-          const currentTop = mainEl?.scrollTop ?? window.scrollY ?? document.documentElement.scrollTop ?? 0;
-          handleScrollEvent(currentTop);
-          ticking = false;
-        });
-        ticking = true;
-      }
-    };
-
-    // Auto-hide bottom nav when typing on mobile virtual keyboard, but keep top bar visible
     const handleFocusIn = (e) => {
       const tag = e.target?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) {
         setIsMobileNavVisible(false);
-        setIsTopBarVisible(true);
       }
     };
 
@@ -558,24 +529,21 @@ const DashboardShell = ({ children, role = 'patient' }) => {
       setIsMobileNavVisible(true);
     };
 
-    window.addEventListener('scroll', handleScroll, { passive: true, capture: true });
-    mainEl.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('focusin', handleFocusIn);
     window.addEventListener('focusout', handleFocusOut);
 
     return () => {
-      window.removeEventListener('scroll', handleScroll, { capture: true });
-      mainEl.removeEventListener('scroll', handleScroll);
       window.removeEventListener('focusin', handleFocusIn);
       window.removeEventListener('focusout', handleFocusOut);
     };
   }, []);
 
-  const buildMobileLinks = (links) => {
-    const primaryIndex = links.findIndex(l => l.primary);
-    if (primaryIndex === -1) return links;
-    const primary = links[primaryIndex];
-    const others = links.filter((_, i) => i !== primaryIndex);
+  const buildMobileLinks = (allLinks) => {
+    const mobileEligible = allLinks.filter((l) => l.mobile !== false);
+    const primaryIndex = mobileEligible.findIndex(l => l.primary);
+    if (primaryIndex === -1) return mobileEligible;
+    const primary = mobileEligible[primaryIndex];
+    const others = mobileEligible.filter((_, i) => i !== primaryIndex);
     const result = [];
     let idx = 0;
     const maxSlots = Math.min(6, others.length + 1);
@@ -598,7 +566,7 @@ const DashboardShell = ({ children, role = 'patient' }) => {
 
   return (
     <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
-      <div className="h-[100dvh] bg-[var(--bg)] flex overflow-hidden">
+      <div className="h-[100dvh] bg-surface-page flex overflow-hidden">
         {/* Mobile Sidebar Overlay */}
         <AnimatePresence>
           {isSidebarOpen && (
@@ -612,55 +580,73 @@ const DashboardShell = ({ children, role = 'patient' }) => {
           )}
         </AnimatePresence>
 
-        {/* Desktop sidebar retains an icon rail when collapsed. */}
-        <motion.aside
-          style={{ '--sidebar-width': `${Math.round((isDesktopCollapsed ? 80 : 288) * uiScale)}px` }}
-          className={`fixed inset-y-0 left-0 z-50 w-[18rem] lg:w-[var(--sidebar-width)] transition-[width,transform] duration-300 motion-reduce:transition-none transform ${
+        {/* Desktop sidebar retains an icon rail when collapsed; icons stay pinned to the rail axis so only width and labels animate. */}
+        <aside
+          className={`fixed inset-y-0 left-0 z-50 w-[15rem] ${
+            isDesktopCollapsed ? 'lg:w-[4.25rem]' : 'lg:w-[15rem]'
+          } ${
+            reducedMotion
+              ? 'transition-none'
+              : 'transition-[width,transform] duration-300 ease-fluid motion-reduce:transition-none'
+          } transform ${
             isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-          } lg:static lg:h-full lg:translate-x-0 lg:p-0 overflow-hidden shrink-0 select-none`}
+          } lg:relative lg:h-full lg:translate-x-0 p-2.5 lg:py-3 lg:pl-3 lg:pr-0 overflow-hidden lg:overflow-visible shrink-0 select-none`}
         >
-          <div className={`h-full w-full flex flex-col p-5 ${isDesktopCollapsed ? 'lg:px-0 lg:py-3' : ''} neu-flat rounded-none border-r border-slate-200/80 dark:border-white/10 transform-gpu`}>
-            {/* Logo row - Flush & aligned with top bar height */}
-            <div className={`flex items-center justify-between pb-4 mb-4 border-b border-slate-200/70 dark:border-white/10 shrink-0 px-1 pt-0.5 ${isDesktopCollapsed ? 'lg:justify-center lg:px-0 lg:mx-3' : ''}`}>
-              <div className="flex items-center gap-2.5">
-                <motion.button
-                  layoutId="munti-heart-badge"
-                  layout="position"
+          <div className="relative h-full w-full flex flex-col rounded-[1.5rem] overflow-hidden transform-gpu">
+            <LiquidGlassSurface variant="sidebar" />
+            {/* Brand Header Row - aligned with floating top bar height */}
+            <div className="relative z-10 flex items-center h-[3.5rem] sm:h-[4rem] px-3 border-b border-ink/[0.07] dark:border-white/[0.09] shrink-0 overflow-hidden">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
                   type="button"
                   onClick={toggleDesktopCollapse}
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  transition={{
-                    layout: { duration: 0.42, ease: [0.32, 0.72, 0, 1] },
-                  }}
-                  className="hidden lg:flex neu-flat-sm w-11 h-11 rounded-2xl items-center justify-center text-link cursor-pointer active:scale-95 transition-all shrink-0 shadow-sm group hover:text-primary-600"
+                  className="mc-liquid-glass-btn hidden lg:flex w-8 h-8 rounded-xl items-center justify-center text-link cursor-pointer active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                   title={t(isDesktopCollapsed ? 'nav.sidebar.expand' : 'nav.sidebar.collapse')}
                   aria-label={t(isDesktopCollapsed ? 'nav.sidebar.expand' : 'nav.sidebar.collapse')}
                   aria-expanded={!isDesktopCollapsed}
                 >
-                  <BrandLogo variant="glyph" className="w-6 h-6 text-link group-hover:scale-110 transition-transform duration-200" decorative />
-                </motion.button>
-                <Link to="/" className={`flex items-center ${isDesktopCollapsed ? 'lg:hidden' : ''}`}>
-                  <span className="text-xl font-display font-extrabold text-link tracking-tight">MuntiCares</span>
+                  <BrandLogo variant="glyph" className="w-[1.125rem] h-[1.125rem] text-link" decorative />
+                </button>
+                <Link
+                  to={`/${currentRole}/dashboard`}
+                  className={`flex items-center gap-2 shrink-0 whitespace-nowrap transition-[opacity,visibility] duration-200 ease-fluid motion-reduce:transition-none ${
+                    isDesktopCollapsed ? 'lg:opacity-0 lg:invisible lg:pointer-events-none' : 'lg:opacity-100 lg:visible'
+                  }`}
+                >
+                  <span className="mc-liquid-glass-btn flex lg:hidden w-8 h-8 rounded-xl items-center justify-center text-link shrink-0">
+                    <BrandLogo variant="glyph" className="w-[1.125rem] h-[1.125rem] text-link" decorative />
+                  </span>
+                  <span className="text-[1.0625rem] font-display font-extrabold text-txt-primary dark:text-txt-darkPrimary tracking-tight">
+                    MuntiCares
+                  </span>
                 </Link>
               </div>
             </div>
 
-            <div className={`flex-1 flex flex-col min-h-0 ${isDesktopCollapsed ? 'lg:px-0' : 'px-0.5'}`}>
-              {/* Grouped Navigation (Option 4) */}
-              <div className={`flex-1 overflow-y-auto overflow-x-hidden space-y-4 ${isDesktopCollapsed ? 'lg:py-1' : 'p-1 pr-1.5 -mr-1'}`}>
+            {/* Scrollable Grouped Navigation */}
+            <div className="relative z-10 flex-1 flex flex-col min-h-0">
+              <div className="flex-1 overflow-y-auto overflow-x-hidden space-y-5 py-3 px-2">
                 <div>
-                  <p className={`text-2xs font-extrabold text-tertiary uppercase tracking-widest px-3 mb-2 ${isDesktopCollapsed ? 'lg:sr-only' : ''}`}>{t('nav.sidebar.mainMenu')}</p>
-                  <nav className="space-y-1.5">
+                  <p
+                    className={`text-[0.625rem] font-extrabold text-tertiary uppercase tracking-widest px-3 whitespace-nowrap overflow-hidden transition-[max-height,opacity,margin] duration-300 ease-fluid motion-reduce:transition-none ${
+                      isDesktopCollapsed
+                        ? 'max-h-5 mb-1.5 opacity-100 lg:max-h-0 lg:mb-0 lg:opacity-0'
+                        : 'max-h-5 mb-1.5 opacity-100'
+                    }`}
+                  >
+                    {t('nav.sidebar.mainMenu')}
+                  </p>
+                  <nav className="space-y-0.5" aria-label={t('nav.sidebar.mainMenu')}>
                     {mainLinks.map((link) => (
-                      <SidebarItem 
-                        key={link.to} 
+                      <SidebarItem
+                        key={link.to}
                         icon={link.icon}
                         label={link.label}
                         to={link.to}
                         active={location.pathname === link.to || location.pathname.startsWith(link.to + '/')}
                         onClick={() => setIsSidebarOpen(false)}
                         badge={getBadgeForLink(link)}
+                        badgeTone={link.badgeTone}
                         collapsed={isDesktopCollapsed}
                       />
                     ))}
@@ -668,21 +654,33 @@ const DashboardShell = ({ children, role = 'patient' }) => {
                 </div>
 
                 {accountLinks.length > 0 && (
-                  <div className={isDesktopCollapsed ? 'lg:pt-1' : ''}>
-                    {isDesktopCollapsed && (
-                      <div className="hidden lg:block mx-3 mb-3 border-t border-slate-200/70 dark:border-white/10" aria-hidden="true" />
-                    )}
-                    <p className={`text-2xs font-extrabold text-tertiary uppercase tracking-widest px-3 mb-2 ${isDesktopCollapsed ? 'lg:sr-only' : ''}`}>{t('nav.sidebar.accountPrivacy')}</p>
-                    <nav className="space-y-1.5">
+                  <div>
+                    <div className="relative h-4 mb-1.5 flex items-center">
+                      <p
+                        className={`text-[0.625rem] font-extrabold text-tertiary uppercase tracking-widest px-3 whitespace-nowrap transition-[opacity,visibility] duration-200 ease-fluid motion-reduce:transition-none ${
+                          isDesktopCollapsed ? 'lg:opacity-0 lg:invisible' : 'lg:opacity-100 lg:visible'
+                        }`}
+                      >
+                        {secondaryGroupLabel}
+                      </p>
+                      <div
+                        aria-hidden="true"
+                        className={`hidden lg:block absolute inset-x-1 top-0 border-t border-ink/[0.07] dark:border-white/[0.09] transition-opacity duration-200 ease-fluid motion-reduce:transition-none ${
+                          isDesktopCollapsed ? 'opacity-100 delay-75' : 'opacity-0'
+                        }`}
+                      />
+                    </div>
+                    <nav className="space-y-0.5" aria-label={secondaryGroupLabel}>
                       {accountLinks.map((link) => (
-                        <SidebarItem 
-                          key={link.to} 
+                        <SidebarItem
+                          key={link.to}
                           icon={link.icon}
                           label={link.label}
                           to={link.to}
                           active={location.pathname === link.to || location.pathname.startsWith(link.to + '/')}
                           onClick={() => setIsSidebarOpen(false)}
                           badge={getBadgeForLink(link)}
+                          badgeTone={link.badgeTone}
                           collapsed={isDesktopCollapsed}
                         />
                       ))}
@@ -691,22 +689,83 @@ const DashboardShell = ({ children, role = 'patient' }) => {
                 )}
               </div>
             </div>
+
+            {/* Bottom User Profile Footer */}
+            <div className="relative z-10 shrink-0 border-t border-ink/[0.07] dark:border-white/[0.09] py-2.5 px-2">
+              <Link
+                to={`/${currentRole}/profile`}
+                onClick={() => {
+                  setProfileTooltip(null);
+                  setIsSidebarOpen(false);
+                }}
+                aria-label={`${user.name} — ${t('nav.sidebar.viewProfile')}`}
+                onMouseEnter={(event) => {
+                  if (!isDesktopCollapsed || !window.matchMedia('(min-width: 1024px)').matches) return;
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setProfileTooltip({ left: rect.right + 10, top: rect.top + rect.height / 2 });
+                }}
+                onMouseLeave={() => setProfileTooltip(null)}
+                onFocus={(event) => {
+                  if (!isDesktopCollapsed || !window.matchMedia('(min-width: 1024px)').matches) return;
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setProfileTooltip({ left: rect.right + 10, top: rect.top + rect.height / 2 });
+                }}
+                onBlur={() => setProfileTooltip(null)}
+                onKeyDown={(event) => { if (event.key === 'Escape') setProfileTooltip(null); }}
+                className="group flex items-center gap-2.5 p-0.5 rounded-xl transition-colors duration-150 hover:bg-ink/[0.045] dark:hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              >
+                <div className="relative w-9 h-9 shrink-0">
+                  <div className="w-full h-full rounded-full bg-primary/12 dark:bg-primary-400/18 flex items-center justify-center text-link font-black overflow-hidden ring-1 ring-slate-200/80 dark:ring-white/15">
+                    {user.avatar_url ? (
+                      <img src={user.avatar_url} alt="" className="w-full h-full object-cover block" />
+                    ) : (
+                      <span className="text-xs font-black">{user.initials}</span>
+                    )}
+                  </div>
+                  {hasPresenceStatus ? (
+                    <ProviderPresenceBadge
+                      online={currentOnline}
+                      size="xs"
+                      className="absolute -bottom-0.5 -right-0.5 ring-2 ring-surface-shell dark:ring-surface-dark"
+                    />
+                  ) : (
+                    <span
+                      className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-success ring-2 ring-surface-shell dark:ring-surface-dark"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+                <div
+                  className={`min-w-[9rem] flex-1 overflow-hidden transition-[opacity,visibility] duration-200 ease-fluid motion-reduce:transition-none ${
+                    isDesktopCollapsed ? 'lg:opacity-0 lg:invisible lg:pointer-events-none' : 'lg:opacity-100 lg:visible'
+                  }`}
+                >
+                  <p className="text-[0.8125rem] font-bold text-txt-primary dark:text-txt-darkPrimary truncate leading-tight">
+                    {user.name}
+                  </p>
+                  <p className="text-[0.6875rem] font-medium text-tertiary truncate leading-tight mt-0.5">
+                    {translateRole(currentRole) || user.badge}
+                  </p>
+                </div>
+              </Link>
+              {isDesktopCollapsed && (
+                <SidebarPortalTooltip
+                  tooltip={profileTooltip}
+                  label={`${user.name} · ${translateRole(currentRole) || user.badge}`}
+                />
+              )}
+            </div>
           </div>
-        </motion.aside>
+        </aside>
 
         {/* Main Content Column - Sticky Full-Width Top Bar + Open Scrollable Canvas (Option 1) */}
         <div className="flex-1 flex flex-col min-w-0 h-[100dvh] overflow-hidden relative">
-          {/* Upper Panel Header - Auto-Collapsing on Scroll */}
-          <header 
-            style={{
-              transform: isTopBarVisible ? 'translateY(0)' : 'translateY(-100%)',
-              opacity: isTopBarVisible ? 1 : 0,
-              pointerEvents: isTopBarVisible ? 'auto' : 'none',
-              transition: 'transform 280ms cubic-bezier(0.32, 0.72, 0, 1), opacity 240ms cubic-bezier(0.32, 0.72, 0, 1)',
-            }}
-            className="absolute top-0 left-0 right-0 h-[calc(3.5rem+env(safe-area-inset-top,0px))] sm:h-[calc(4.75rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] neu-flat rounded-none flex items-center justify-between px-3.5 sm:px-6 lg:px-8 border-b border-slate-200/80 dark:border-white/10 z-40 shadow-sm will-change-transform"
+          {/* Upper Panel Header - Persistent Floating Liquid Glass Bar */}
+          <header
+            className="absolute top-[calc(0.625rem+env(safe-area-inset-top,0px))] sm:top-[calc(0.75rem+env(safe-area-inset-top,0px))] left-3 right-3 sm:left-5 sm:right-5 lg:left-6 lg:right-6 h-[3.5rem] sm:h-[4rem] rounded-2xl sm:rounded-[1.25rem] flex items-center justify-between px-3.5 sm:px-5 z-40"
           >
-            <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+            <LiquidGlassSurface variant="topbar" />
+            <div className="relative z-10 flex items-center gap-2.5 sm:gap-3.5 min-w-0">
               <div className="min-w-0">
                 <p className="text-sm sm:text-base md:text-lg font-display font-black text-txt-primary dark:text-txt-darkPrimary truncate max-w-[11rem] xs:max-w-[14rem] sm:max-w-none leading-tight">
                   {user.name
@@ -732,7 +791,7 @@ const DashboardShell = ({ children, role = 'patient' }) => {
               }}
             />
 
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="relative z-20 flex items-center gap-2 sm:gap-3 shrink-0">
               <NotificationBell />
               <ProfilePopover
                 user={user}
@@ -751,11 +810,10 @@ const DashboardShell = ({ children, role = 'patient' }) => {
             const isMessagesPage = location.pathname.includes('/messages');
             return (
               <main
-                ref={mainRef}
                 className={`flex-1 w-full max-w-full flex flex-col ${
                   isMessagesPage
-                    ? 'pt-[calc(3.75rem+env(safe-area-inset-top,0px))] sm:pt-[calc(5rem+env(safe-area-inset-top,0px))] px-2 sm:px-3 lg:px-3.5 pb-2 sm:pb-3 lg:pb-3.5 overflow-hidden'
-                    : 'pt-[calc(4.25rem+env(safe-area-inset-top,0px))] sm:pt-[calc(5.5rem+env(safe-area-inset-top,0px))] px-3.5 sm:px-6 lg:px-8 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:pb-24 lg:pb-10 overflow-y-auto overflow-x-hidden'
+                    ? 'pt-[calc(4.625rem+env(safe-area-inset-top,0px))] sm:pt-[calc(5.25rem+env(safe-area-inset-top,0px))] px-2 sm:px-3 lg:px-3.5 pb-2 sm:pb-3 lg:pb-3.5 overflow-hidden'
+                    : 'pt-[calc(4.875rem+env(safe-area-inset-top,0px))] sm:pt-[calc(5.75rem+env(safe-area-inset-top,0px))] px-3.5 sm:px-6 lg:px-8 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] sm:pb-24 lg:pb-10 overflow-y-auto overflow-x-hidden'
                 }`}
               >
                 <div className="w-full max-w-full flex-1 flex flex-col h-full min-h-0">
@@ -775,13 +833,14 @@ const DashboardShell = ({ children, role = 'patient' }) => {
           opacity: isMobileNavVisible ? 1 : 0,
           transition: 'transform 280ms cubic-bezier(0.32, 0.72, 0, 1), opacity 240ms cubic-bezier(0.32, 0.72, 0, 1)',
         }}
-        className="fixed bottom-0 left-0 right-0 z-50 lg:hidden will-change-transform px-0 pb-0 pt-4 pointer-events-none"
+        className="fixed bottom-0 left-0 right-0 z-50 lg:hidden will-change-transform px-0 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pointer-events-none"
       >
         <nav
           className="mc-bottom-nav"
           style={{ pointerEvents: isMobileNavVisible ? 'auto' : 'none' }}
           aria-label={t('nav.mobile.ariaMain')}
         >
+          <LiquidGlassSurface variant="dock" />
           {(() => {
             const mobileLinks = buildMobileLinks(links);
             return mobileLinks.map((link, i) => (

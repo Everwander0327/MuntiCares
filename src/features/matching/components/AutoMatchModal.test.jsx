@@ -106,7 +106,7 @@ const confirmedPin = {
   confirmed: true,
 };
 
-describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
+describe('AutoMatchModal (Option 2 Smart-Default Express Sheet)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     matchingState.getActiveMatchRequest.mockResolvedValue(null);
@@ -120,7 +120,7 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
     cleanup();
   });
 
-  it('loads matchable services into the 2x2 grid, groups Schedule Later slots by AM/PM, progresses through 2 steps, shows live radar & status, and requires manual click on match', async () => {
+  it('pre-fills smart defaults in 3 hairline rows, supports push-in Care & When subviews, submits into compact live dispatch, and requires manual click on match', async () => {
     matchingState.createMatchRequest.mockResolvedValue({
       id: 'mr-1',
       status: 'searching',
@@ -145,13 +145,22 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
       </MemoryRouter>
     );
 
-    // Step 1: 2x2 service grid loads real services with provider counts
-    expect(screen.getByTestId('auto-match-step-1')).toBeInTheDocument();
-    const serviceGrid = await screen.findByTestId('auto-match-service-grid');
-    expect(within(serviceGrid).getByText('Nursing Care')).toBeInTheDocument();
-    expect(within(serviceGrid).getByText('Stroke Rehab')).toBeInTheDocument();
+    // Main Express Sheet renders 3 summary rows with pre-filled Nursing Care default
+    expect(screen.getByTestId('auto-match-express-main')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId('auto-match-row-care')).toHaveTextContent('Nursing Care');
+    });
 
-    // Switch to Schedule Later -> AM/PM slot period tabs appear
+    // Open Care subview -> shows all matchable services with localized online count -> selecting returns to main
+    fireEvent.click(screen.getByTestId('auto-match-row-care'));
+    const serviceList = await screen.findByTestId('auto-match-service-grid');
+    expect(within(serviceList).getByText('Nursing Care')).toBeInTheDocument();
+    expect(within(serviceList).getByText('Stroke Rehab')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('auto-match-service-Nursing Care'));
+    expect(await screen.findByTestId('auto-match-express-main')).toBeInTheDocument();
+
+    // Open When subview -> switch to Schedule Later -> AM/PM tabs appear
+    fireEvent.click(screen.getByTestId('auto-match-row-when'));
     fireEvent.click(screen.getByTestId('auto-match-mode-later'));
     const datesListbox = screen.getByRole('listbox', { name: 'patient.providers.appointmentDatesAria' });
     const dateChips = within(datesListbox).getAllByRole('option');
@@ -160,14 +169,14 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
     expect(screen.getByTestId('auto-match-slot-period-tabs')).toBeInTheDocument();
     expect(screen.getByTestId('auto-match-period-morning')).toHaveAttribute('aria-selected', 'true');
 
-    // Pick 9:00 AM slot in Morning tab and continue to Step 2
+    // Pick 9:00 AM slot and return to Express Sheet
     const slot9am = await screen.findByRole('button', { name: /9:00 – 10:00 AM/i });
     fireEvent.click(slot9am);
-    fireEvent.click(screen.getByTestId('auto-match-continue'));
+    fireEvent.click(screen.getByTestId('auto-match-subview-done'));
 
-    // Step 2: Location & consent + Step 1 recap
-    expect(await screen.findByTestId('auto-match-step-2')).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText('patient.autoMatch.consentText'));
+    // Back on main express view -> check consent + submit
+    expect(await screen.findByTestId('auto-match-express-main')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/patient\.autoMatch\.consentText/));
     fireEvent.click(screen.getByTestId('auto-match-submit'));
 
     await waitFor(() => {
@@ -175,10 +184,8 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
       expect(screen.getByTestId('auto-match-waiting')).toBeInTheDocument();
     });
 
-    // Unified Live Dispatch card with modern radar + recessed 3-step stepper + elapsed clock
-    expect(screen.getByTestId('neighborhood-radar')).toHaveAttribute('data-status', 'searching');
-    expect(screen.getByTestId('auto-match-barangay-card')).toBeInTheDocument();
-    expect(screen.getByTestId('auto-match-milestones').querySelectorAll('li')).toHaveLength(3);
+    // Compact Live Dispatch card with scanning bar + honest status + elapsed clock
+    expect(screen.getByTestId('auto-match-scan-bar')).toHaveAttribute('data-status', 'searching');
     const statusRegion = screen.getByTestId('auto-match-status');
     expect(statusRegion).toHaveAttribute('aria-live', 'polite');
     expect(statusRegion).toHaveTextContent('patient.autoMatch.statusCheckingArea:{"area":"Ayala Alabang"}');
@@ -209,7 +216,7 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
     });
     expect(statusRegion).toHaveTextContent('patient.autoMatch.statusWideningRound:{"round":2,"area":"Ayala Alabang"}');
 
-    // Realtime reports matched -> displays matched caregiver name + verified badge without auto-redirect
+    // Realtime reports matched -> displays matched caregiver name + avatar + verified badge without auto-redirect
     await act(async () => {
       matchingState.getRealtimeHandler()({
         new: {
@@ -240,7 +247,7 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
     expect(navigateMock).toHaveBeenCalledWith('/patient/requests?highlight=req-1');
   });
 
-  it('uses 2-step inline cancel confirmation mid-flight and rejects Sunday custom date input', async () => {
+  it('uses 2-step inline cancel confirmation mid-flight and rejects Sunday custom date input on Try another time', async () => {
     matchingState.getActiveMatchRequest.mockResolvedValue({
       id: 'mr-2',
       service: 'Nursing Care',
@@ -283,15 +290,16 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
       expect(screen.getByText('patient.autoMatch.cancelledHeading')).toBeInTheDocument();
     });
 
-    // Switch back to form via Try another time -> test Sunday rejection
+    // Switch back via Try another time -> opens When subview in Schedule Later -> rejects Sunday
     fireEvent.click(screen.getByTestId('auto-match-try-another'));
+    expect(await screen.findByTestId('auto-match-subview-when')).toBeInTheDocument();
     fireEvent.click(await screen.findByText('patient.providers.otherDateBtn'));
     const dateInput = screen.getByLabelText('patient.providers.customDateLabel');
     fireEvent.change(dateInput, { target: { value: '2030-01-20' } }); // Sunday
     expect(screen.getByRole('alert')).toHaveTextContent('patient.providers.closedOnSundaysError');
   });
 
-  it('validates consent inline and separates service fetch error from empty state', async () => {
+  it('separates service fetch error from empty state and disables submit when unavailable', async () => {
     matchingState.getMatchableServices.mockRejectedValueOnce(new Error('Network down'));
 
     render(
@@ -308,7 +316,7 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
     );
 
     expect(await screen.findByText('patient.autoMatch.loadServicesError')).toBeInTheDocument();
-    expect(screen.getByTestId('auto-match-continue')).toBeDisabled();
+    expect(screen.getByTestId('auto-match-submit')).toBeDisabled();
 
     // Retry returns empty list -> shows empty state
     matchingState.getMatchableServices.mockResolvedValueOnce([]);
@@ -316,7 +324,7 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
     expect(await screen.findByText('patient.autoMatch.noServicesAvailable')).toBeInTheDocument();
   });
 
-  it('shows truthful Next Opening copy after 5:00 PM and focuses inline errors for unpinned and unconsented submissions on Step 2', async () => {
+  it('shows truthful Next Opening copy after 5:00 PM, renders 90-day consent & 911 notice, and focuses inline errors for unpinned/unconsented submits', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     // Wednesday 6:15 PM local time (past 5:00 PM closing)
     vi.setSystemTime(new Date(2030, 0, 16, 18, 15, 0));
@@ -335,33 +343,40 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
         </MemoryRouter>
       );
 
-      await screen.findByTestId('auto-match-service-grid');
+      await waitFor(() => {
+        expect(screen.getByTestId('auto-match-row-care')).toHaveTextContent('Nursing Care');
+      });
 
-      // Tab switches from Care Now to Next Opening and explains after-hours status
+      // When row reflects Next Opening truthfully after 5:00 PM
+      expect(screen.getByTestId('auto-match-row-when')).toHaveTextContent(
+        'patient.autoMatch.expressNextOpeningSummary'
+      );
+
+      // Opening When subview shows Next Opening tab + after-hours explanation
+      fireEvent.click(screen.getByTestId('auto-match-row-when'));
       expect(screen.getByTestId('auto-match-mode-now')).toHaveTextContent(
         'patient.autoMatch.careNextOpeningTab'
       );
       expect(screen.getByTestId('auto-match-after-hours-note')).toHaveTextContent(
         'patient.autoMatch.afterHoursBanner'
       );
+      fireEvent.click(screen.getByTestId('auto-match-subview-back'));
 
-      // Service tile uses localized duration/online key (no hardcoded English)
+      // Care subview uses localized duration/online key (no hardcoded English)
+      fireEvent.click(screen.getByTestId('auto-match-row-care'));
       expect(screen.getByTestId('auto-match-service-Nursing Care')).toHaveTextContent(
         'patient.autoMatch.serviceTileDurationOnline:{"mins":60,"count":2}'
       );
+      fireEvent.click(screen.getByTestId('auto-match-subview-back'));
 
-      // Advance to Step 2
-      fireEvent.click(screen.getByTestId('auto-match-continue'));
-      expect(await screen.findByTestId('auto-match-step-2')).toBeInTheDocument();
-
-      // Submit without confirmed pin -> inline error + focuses Pin location button
+      // Submit without confirmed pin -> inline error + focuses location row
       fireEvent.click(screen.getByTestId('auto-match-submit'));
       expect(screen.getByTestId('auto-match-location-error')).toHaveTextContent(
         'patient.providers.pinBeforeBookingError'
       );
-      expect(document.activeElement).toBe(screen.getByTestId('auto-match-change-location'));
+      expect(document.activeElement).toBe(screen.getByTestId('auto-match-row-location'));
 
-      // Provide confirmed pin, submit without consent -> inline error + focuses checkbox with aria-invalid
+      // Provide confirmed pin, verify RA 10173 90-day scope + 911 non-emergency notice + notes subview
       rerender(
         <MemoryRouter>
           <AutoMatchModal
@@ -375,14 +390,19 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
         </MemoryRouter>
       );
 
-      // 90-day RA 10173 consent scope is rendered
       const consentScope = screen.getByTestId('auto-match-consent-scope');
       expect(consentScope).toHaveTextContent('patient.autoMatch.consentScopeNote');
+      expect(screen.getByTestId('auto-match-emergency-note')).toHaveTextContent(
+        'patient.autoMatch.emergencyReminder'
+      );
 
-      // Expanding optional notes renders a properly labeled textarea
-      fireEvent.click(screen.getByText(/\+ patient\.autoMatch\.addNoteLabel/));
+      // Location subview renders labeled notes textarea and Change Pin trigger
+      fireEvent.click(screen.getByTestId('auto-match-row-location'));
       expect(screen.getByLabelText('patient.autoMatch.notesInputLabel')).toBeInTheDocument();
+      expect(screen.getByTestId('auto-match-change-location')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('auto-match-subview-done'));
 
+      // Submit without consent -> inline error + focuses checkbox with aria-invalid
       fireEvent.click(screen.getByTestId('auto-match-submit'));
       const consentError = screen.getByTestId('auto-match-consent-error');
       expect(consentError).toHaveTextContent('patient.providers.consentRequiredError');
@@ -396,7 +416,7 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
     }
   });
 
-  it('restores service, notes, and Schedule Later mode from initialDraft (Try another time)', async () => {
+  it('restores service, notes, and opens When subview in Schedule Later mode from initialDraft (Try another time)', async () => {
     render(
       <MemoryRouter>
         <AutoMatchModal
@@ -415,19 +435,20 @@ describe('AutoMatchModal (2-Step Care Request Sheet)', () => {
       </MemoryRouter>
     );
 
-    await screen.findByTestId('auto-match-service-grid');
+    // Opens directly into When subview in Schedule Later mode
+    expect(await screen.findByTestId('auto-match-subview-when')).toBeInTheDocument();
     expect(screen.getByTestId('auto-match-mode-later')).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByTestId('auto-match-service-Stroke Rehab')).toHaveAttribute(
-      'aria-checked',
-      'true'
+
+    // Return to main express view -> Stroke Rehab & restored note indicator are preserved
+    fireEvent.click(screen.getByTestId('auto-match-subview-done'));
+    await waitFor(() => {
+      expect(screen.getByTestId('auto-match-row-care')).toHaveTextContent('Stroke Rehab');
+    });
+    expect(screen.getByTestId('auto-match-row-location')).toHaveTextContent(
+      'patient.autoMatch.expressNoteAdded'
     );
 
-    // Pick a future date chip to guarantee slots exist, then advance to Step 2 and check restored notes
-    const datesListbox = screen.getByRole('listbox', { name: 'patient.providers.appointmentDatesAria' });
-    fireEvent.click(within(datesListbox).getAllByRole('option')[1]);
-    fireEvent.click(screen.getByTestId('auto-match-continue'));
-
-    expect(await screen.findByTestId('auto-match-step-2')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('auto-match-row-location'));
     expect(screen.getByLabelText('patient.autoMatch.notesInputLabel')).toHaveValue(
       'Ring the side gate bell'
     );

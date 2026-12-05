@@ -6,7 +6,8 @@
 // environments where TURN has not been provisioned yet.
 //
 // Secrets stay in Edge Function env; only the derived, expiring credential reaches the client.
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.106.0";
+import { parseVendorIceServers } from "./parse.js";
 
 type IceServer = {
   urls: string[];
@@ -20,8 +21,7 @@ const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ??
 
 const STUN_SERVERS: IceServer[] = [
   { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
-  { urls: ["stun:stun.cloudflare.com:3478"] },
-  { urls: ["stun:stun.relay.metered.ca:80"] },
+  { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:443"] },
 ];
 
 const json = (body: unknown, init: ResponseInit = {}) =>
@@ -42,7 +42,7 @@ const withCors = (req: Request, res: Response) => {
     req.headers.get("access-control-request-headers") ??
       "authorization, apikey, content-type, x-client-info, x-supabase-api-version, prefer",
   );
-  res.headers.set("access-control-allow-methods", "GET, OPTIONS");
+  res.headers.set("access-control-allow-methods", "GET, POST, OPTIONS");
   res.headers.set("access-control-max-age", "600");
   return res;
 };
@@ -53,10 +53,9 @@ const authenticate = async (req: Request): Promise<boolean> => {
   const jwt = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
   if (!jwt || !SUPABASE_URL || !SUPABASE_ANON_KEY) return false;
   const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    global: { headers: { Authorization: `Bearer ${jwt}` } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data, error } = await client.auth.getUser();
+  const { data, error } = await client.auth.getUser(jwt);
   return !error && !!data?.user;
 };
 
@@ -92,38 +91,44 @@ const restHmacCredentials = async (): Promise<{ turn: IceServer[]; ttl: number }
   return { turn, ttl };
 };
 
-// Proxy for vendors that mint the credentials themselves.
+// Proxy for vendors that mint expiring credentials themselves (Metered.ca, Cloudflare
+// Calls TURN, Twilio, Xirsys).
 const vendorCredentials = async (): Promise<{ turn: IceServer[]; ttl: number } | null> => {
   const endpoint = Deno.env.get("TURN_CREDENTIALS_URL");
   if (!endpoint) return null;
 
+  const explicitMethod = Deno.env.get("TURN_CREDENTIALS_METHOD")?.trim().toUpperCase();
+  const isCloudflare = endpoint.includes("rtc.live.cloudflare.com");
+  const method = explicitMethod === "POST" || explicitMethod === "GET"
+    ? explicitMethod
+    : (isCloudflare ? "POST" : "GET");
+
+  const requestedTtl = Number(Deno.env.get("TURN_TTL_SECONDS") ?? 7200);
+  const ttl = Number.isFinite(requestedTtl) && requestedTtl > 0 ? requestedTtl : 7200;
+
   const headers: Record<string, string> = { accept: "application/json" };
-  const auth = Deno.env.get("TURN_CREDENTIALS_AUTH"); // e.g. "Basic ...", "Bearer ...", "TMS <key>"
+  const auth = Deno.env.get("TURN_CREDENTIALS_AUTH"); // e.g. "Basic ...", "Bearer ..."
   if (auth) headers.authorization = auth;
 
-  const res = await fetch(endpoint, { headers });
+  const init: RequestInit = { method, headers, signal: AbortSignal.timeout(8000) };
+  if (method === "POST") {
+    headers["content-type"] = "application/json";
+    init.body = JSON.stringify({ ttl });
+  }
+
+  const res = await fetch(endpoint, init);
   if (!res.ok) {
     console.error(`[ice-servers] vendor endpoint returned ${res.status}`);
     return null;
   }
 
   const body = await res.json().catch(() => null);
-  const raw = body?.iceServers ?? body?.ice_servers;
-  if (!Array.isArray(raw)) {
-    console.error("[ice-servers] vendor response had no iceServers array");
+  const parsed = parseVendorIceServers(body, method === "POST" ? ttl : 3600);
+  if (!parsed) {
+    console.error("[ice-servers] vendor response had no TURN iceServers");
     return null;
   }
-
-  const turn = raw
-    .map((entry: { urls?: string | string[]; url?: string; username?: string; credential?: string }) => {
-      const candidate = entry.urls ?? entry.url;
-      const urls = Array.isArray(candidate) ? candidate : candidate ? [candidate] : [];
-      return { urls: urls.filter((u) => u.startsWith("turn")), username: entry.username, credential: entry.credential };
-    })
-    .filter((entry: IceServer) => entry.urls.length > 0);
-
-  const ttl = Number(body?.ttl ?? 3600);
-  return turn.length > 0 ? { turn, ttl: Number.isFinite(ttl) ? ttl : 3600 } : null;
+  return parsed;
 };
 
 const staticCredentials = (): { turn: IceServer[]; ttl: number } | null => {
@@ -141,7 +146,9 @@ const staticCredentials = (): { turn: IceServer[]; ttl: number } | null => {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return withCors(req, new Response(null, { status: 204 }));
-  if (req.method !== "GET") return withCors(req, json({ error: "method_not_allowed" }, { status: 405 }));
+  if (req.method !== "GET" && req.method !== "POST") {
+    return withCors(req, json({ error: "method_not_allowed" }, { status: 405 }));
+  }
 
   if (!(await authenticate(req))) {
     return withCors(req, json({ error: "unauthorized" }, { status: 401 }));

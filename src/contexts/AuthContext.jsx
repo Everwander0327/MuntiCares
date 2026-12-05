@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
-import { supabase } from '../lib/supabase';
+import { supabase, setAuthPersistence } from '../lib/supabase';
 import { clearPushToken } from '@/lib/pushNotifications';
 import { buildAuthUser } from './authProfile';
 import { buildAuthRedirect } from '@/lib/authRedirect';
@@ -147,11 +147,12 @@ export const AuthProvider = ({ children }) => {
     };
   }, [fetchUserProfile]);
 
-  const login = useCallback(async ({ email, password }) => {
+  const login = useCallback(async ({ email, password, remember = true }) => {
     if (!supabase?.auth?.signInWithPassword) {
       throw new Error(getFriendlyErrorMessage(null, { fallbackKey: 'auth.errors.serviceUnavailable' }));
     }
 
+    setAuthPersistence(Boolean(remember));
     const normalizedEmail = email.trim().toLowerCase();
     const { data, error } = await supabase.auth.signInWithPassword({
       email: normalizedEmail,
@@ -159,6 +160,7 @@ export const AuthProvider = ({ children }) => {
     });
 
     if (error) {
+      setAuthPersistence(true);
       const code = isEmailNotConfirmedError(error) ? 'email_not_confirmed' : error.code;
       throw Object.assign(new Error(getFriendlyErrorMessage(error, { context: 'login' })), { code });
     }

@@ -124,13 +124,19 @@ const CallBubbleAction = ({ msg, record, isMe, onJoin }) => {
 
   if (isJoinable(msg, record)) {
     const Icon = isVideo ? VideoCamera : Phone;
+    if (isMe) {
+      return (
+        <p className="mt-2 flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-white/80">
+          <Icon className="w-3 h-3 shrink-0" />
+          <span>{isVideo ? t('chat.window.connectingVideo') : t('chat.window.connectingVoice')}</span>
+        </p>
+      );
+    }
     return (
       <button
         type="button"
         onClick={onJoin}
-        className={`mt-2.5 w-full px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
-          isMe ? 'bg-white/20 hover:bg-white/30 text-white' : 'neu-btn text-link'
-        }`}
+        className="mt-2.5 w-full px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer neu-btn text-link"
       >
         <Icon className="w-3.5 h-3.5" />
         <span>{t('chat.window.joinCall', { kind })}</span>
@@ -169,10 +175,10 @@ const renderHighlightedText = (text, term) => {
   );
 };
 
-const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartCall }) => {
+const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartCall, onAutoStartCallConsumed }) => {
   const { user: authUser } = useAuth();
   const { language, t, translateService, translateStatus } = useLanguage();
-  const { startCallBroadcast, sendCallEnded, callDeclinedByPeer, callCancelledByPeer, markActiveCall, incomingCall } = useCalls();
+  const { startCallBroadcast, sendCallEnded, callDeclinedByPeer, callEndedByPeer, markActiveCall, incomingCall } = useCalls();
   const { isUserOnline } = usePresence();
   const [messages, setMessages] = useState([]);
   // chat_attachments is a private bucket, so media paths are exchanged for
@@ -741,7 +747,11 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
   }, [messages, mediaUrls]);
 
   useEffect(() => {
-    if (callStatus !== 'connected') return;
+    if (callStatus === 'idle' || callStatus === 'connecting') {
+      setCallTimer(0);
+      return undefined;
+    }
+    if (callStatus !== 'connected') return undefined;
     setCallTimer(0);
     const interval = setInterval(() => setCallTimer(t => t + 1), 1000);
     return () => clearInterval(interval);
@@ -749,6 +759,10 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
 
   const handleStartCall = useCallback(async (type = 'video') => {
     if (!currentUser?.id || !otherUser?.id) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      toast.error(t('errors.calls.mediaHttpsRequired'));
+      return;
+    }
 
     let callId;
     try {
@@ -802,6 +816,12 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
     } catch (err) {
       console.error('Failed to start call:', err);
       markCallFailed(callId, 'Call could not start — microphone or camera unavailable');
+      // Cancel the ring on the callee's device so they are not stuck accepting a dead call.
+      sendCallEnded(otherUser.id, callId);
+      activeCallIdRef.current = null;
+      callConnectedRef.current = false;
+      markActiveCall(null);
+      refreshCallRecords();
       toast.error(
         getFriendlyErrorMessage(err, {
           lang: language,
@@ -809,9 +829,9 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
           fallbackKey: 'chat.window.mediaPermErrorToast',
         })
       );
-      rtcEndCall();
+      rtcEndCall(false);
     }
-  }, [currentUser, language, otherUser?.id, refreshCallRecords, rtcEndCall, rtcJoinCall, rtcStartCall, sendMessage, startCallBroadcast, markActiveCall, t]);
+  }, [currentUser, language, otherUser?.id, refreshCallRecords, rtcEndCall, rtcJoinCall, rtcStartCall, sendCallEnded, sendMessage, startCallBroadcast, markActiveCall, t]);
 
   const handleEndCall = useCallback((notify = true) => {
     const callId = activeCallIdRef.current;
@@ -851,6 +871,8 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
           const record = await fetchCallRecord(autoStartCall.callId);
           if (cancelled) return;
           if (record && record.status !== 'ringing') {
+            lastJoinedCallRef.current = callKey;
+            onAutoStartCallConsumed?.();
             toast(t('chat.window.callEndedToast'));
             refreshCallRecords();
             return;
@@ -864,6 +886,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
         // effect re-run during that await cancelled this closure and left the ref set,
         // so the callee never entered a call that was ringing right in front of them.
         lastJoinedCallRef.current = callKey;
+        onAutoStartCallConsumed?.();
         rtcJoinCall(type, autoStartCall.callId || null);
       })();
 
@@ -871,10 +894,11 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
     } else if (autoStartVideo && otherUser?.id && currentUser?.id) {
       if (lastJoinedCallRef.current === 'video_legacy') return undefined;
       lastJoinedCallRef.current = 'video_legacy';
+      onAutoStartCallConsumed?.();
       rtcJoinCall('video');
     }
     return undefined;
-  }, [autoStartCall, autoStartVideo, currentUser?.id, otherUser?.id, refreshCallRecords, rtcJoinCall, markActiveCall, t]);
+  }, [autoStartCall, autoStartVideo, currentUser?.id, otherUser?.id, onAutoStartCallConsumed, refreshCallRecords, rtcJoinCall, markActiveCall, t]);
 
   useEffect(() => {
     if (callStatus === 'idle') {
@@ -917,29 +941,33 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
   useEffect(() => {
     if (callStatus !== 'connecting' || rtcRole !== 'caller') return undefined;
     const timeout = setTimeout(() => {
-      rtcEndCall(true);
+      handleEndCall(true);
       toast(t('chat.window.noAnswerToast'));
     }, RING_TIMEOUT_MS);
     return () => clearTimeout(timeout);
-  }, [callStatus, rtcRole, rtcEndCall, t]);
+  }, [callStatus, handleEndCall, rtcRole, t]);
 
   useEffect(() => {
     attachMedia();
   }, [attachMedia, callStatus, callType, hasRemoteVideo]);
 
   useEffect(() => {
-    if (callDeclinedByPeer) {
-      setShowDeclinedCall(true);
-      rtcResetCall();
-      setTimeout(() => setShowDeclinedCall(false), 3000);
-    }
-  }, [callDeclinedByPeer, rtcResetCall]);
+    if (!callDeclinedByPeer) return undefined;
+    setShowDeclinedCall(true);
+    activeCallIdRef.current = null;
+    callConnectedRef.current = false;
+    markActiveCall(null);
+    rtcResetCall();
+    refreshCallRecords();
+    const timer = setTimeout(() => setShowDeclinedCall(false), 3000);
+    return () => clearTimeout(timer);
+  }, [callDeclinedByPeer, markActiveCall, refreshCallRecords, rtcResetCall]);
 
   useEffect(() => {
-    if (callCancelledByPeer && (callStatus === 'connecting' || callStatus === 'connected')) {
+    if (callEndedByPeer && (callStatus === 'connecting' || callStatus === 'connected')) {
       rtcEndCall(false);
     }
-  }, [callCancelledByPeer, callStatus, rtcEndCall]);
+  }, [callEndedByPeer, callStatus, rtcEndCall]);
 
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60);
@@ -1093,12 +1121,22 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
 
               {/* Call Content Area */}
               <div className="flex-1 w-full bg-slate-950 relative overflow-hidden flex flex-col items-center justify-center">
-                {/* Full Remote Video (visible when remote video track is active) */}
+                {webRtcError && (
+                  <div
+                    role="status"
+                    className="absolute top-3 left-1/2 -translate-x-1/2 z-30 max-w-sm px-3.5 py-2 rounded-xl bg-amber-950/90 border border-amber-400/40 text-amber-100 text-xs font-semibold flex items-center gap-2 shadow-lg backdrop-blur-sm"
+                  >
+                    <WarningCircle className="w-4 h-4 shrink-0 text-amber-300" />
+                    <span>{webRtcError}</span>
+                  </div>
+                )}
+                {/* Full Remote Video (muted: remoteAudioRef plays the audio track) */}
                 <video
                   ref={remoteVideoRef}
                   data-testid="remote-video"
                   autoPlay
                   playsInline
+                  muted
                   style={remoteRotation ? { transform: `rotate(${remoteRotation}deg)` } : undefined}
                   className={`w-full h-full object-cover bg-slate-950 transition-all duration-300 ${
                     callType === 'video' && hasRemoteVideo
@@ -1249,17 +1287,19 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
             {callStatus === 'ended' && (
               <div className="flex-1 flex flex-col items-center justify-center px-6">
                 <div className="neu-flat p-8 sm:p-10 rounded-2xl max-w-sm w-full text-center border border-white/80 dark:border-white/10 shadow-2xl">
-                  <div className="w-16 h-16 rounded-2xl neu-flat flex items-center justify-center mb-4 mx-auto text-tertiary">
+                  <div className={`w-16 h-16 rounded-2xl neu-flat flex items-center justify-center mb-4 mx-auto ${webRtcError ? 'text-danger' : 'text-tertiary'}`}>
                     <PhoneDisconnect className="w-7 h-7" />
                   </div>
-                  <h3 className="text-slate-900 dark:text-white text-xl font-display font-black">{t('chat.window.sessionConcluded')}</h3>
+                  <h3 className="text-slate-900 dark:text-white text-xl font-display font-black">
+                    {webRtcError ? t('chat.window.connectionNotice') : t('chat.window.sessionConcluded')}
+                  </h3>
                   {callTimer > 0 && (
                     <div className="mt-2 inline-block px-3 py-1 rounded-lg neu-flat-sm text-xs font-mono font-bold text-link">
                       {t('chat.window.duration', { time: formatTime(callTimer) })}
                     </div>
                   )}
                   <p className="text-tertiary dark:text-tertiary text-xs mt-3 text-center max-w-xs mx-auto">
-                    {t('chat.window.otherEndedSession', { name: otherUser?.name || t('chat.window.theParticipant') })}
+                    {webRtcError || t('chat.window.otherEndedSession', { name: otherUser?.name || t('chat.window.theParticipant') })}
                   </p>
                   <button
                     type="button"
@@ -1298,20 +1338,20 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
         </motion.div>
       )}
 
-      {/* Chat Header (Option 1: Squircle Avatar + Online/Offline Tag + Labeled Action Squircles) */}
+      {/* Chat Header (Messenger-style) */}
       <div
-        className="px-4 py-3 neu-flat border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2.5 shrink-0 z-10"
-        style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}
+        className="px-2.5 py-2 sm:px-4 sm:py-3 bg-white dark:bg-slate-800 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 z-10"
+        style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))' }}
       >
-        <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
-              className="neu-btn w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer -ml-1 text-slate-600 dark:text-slate-300 hover:text-link shrink-0"
+              className="w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer -ml-1 text-link hover:bg-slate-100 dark:hover:bg-slate-700/60 shrink-0"
               title={t('chat.window.backToConvsTitle')}
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-5 h-5" weight="bold" />
             </button>
           )}
           <Link
@@ -1320,73 +1360,76 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                 ? `/provider/patients/${otherUser.id}/profile`
                 : `/patient/providers/${otherUser.id}/profile`
             }
-            className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0 group cursor-pointer"
+            className="flex items-center gap-2.5 flex-1 min-w-0 group cursor-pointer"
           >
-            <div className="neu-flat-sm w-10 h-10 rounded-xl overflow-hidden p-0.5 flex items-center justify-center shrink-0 border border-slate-200/80 dark:border-white/10">
-              {otherUser.photoUrl ? (
-                <img src={otherUser.photoUrl} alt="" className="w-full h-full object-cover rounded-lg" />
-              ) : (
-                <UserCircle className="w-6 h-6 text-link" />
-              )}
+            <div className="relative w-9 h-9 sm:w-10 sm:h-10 shrink-0">
+              <div className="w-full h-full rounded-full overflow-hidden bg-slate-100 dark:bg-slate-700 flex items-center justify-center ring-1 ring-slate-200/80 dark:ring-white/10">
+                {otherUser.photoUrl ? (
+                  <img src={otherUser.photoUrl} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  <UserCircle className="w-6 h-6 text-link" />
+                )}
+              </div>
+              <span
+                className={`absolute bottom-0 right-0 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full ring-2 ring-white dark:ring-slate-800 ${
+                  isUserOnline(otherUser.id) ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'
+                }`}
+                aria-label={isUserOnline(otherUser.id) ? t('chat.list.online') : t('chat.list.offline')}
+                title={isUserOnline(otherUser.id) ? t('chat.list.online') : t('chat.list.offline')}
+              />
             </div>
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <h3 className="font-extrabold text-sm sm:text-base text-slate-800 dark:text-slate-100 group-hover:text-link transition-colors leading-tight truncate">
-                  {otherUser.name}
-                </h3>
-                <span
-                  className={`px-1.5 py-0.5 rounded-md text-[0.5625rem] font-black uppercase tracking-wider shrink-0 border ${
-                    isUserOnline(otherUser.id)
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-slate-200/70 dark:bg-slate-800 border-slate-300/80 dark:border-white/10 text-tertiary'
-                  }`}
-                >
-                  {isUserOnline(otherUser.id) ? t('chat.list.online') : t('chat.list.offline')}
-                </span>
-              </div>
-              <p className="text-2xs text-tertiary dark:text-tertiary font-semibold truncate mt-0.5">
-                {isPatientView ? t('chat.window.defaultProvider') : t('common.roles.patient')} &bull; {t('chat.window.directChannel')}
+              <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-slate-100 group-hover:text-link transition-colors leading-tight truncate">
+                {otherUser.name}
+              </h3>
+              <p className="text-[11px] sm:text-xs font-medium truncate mt-0.5 text-tertiary">
+                {isUserOnline(otherUser.id) ? (
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{t('chat.list.online')}</span>
+                ) : (
+                  <span>{isPatientView ? t('chat.window.defaultProvider') : t('common.roles.patient')}</span>
+                )}
+                <span className="hidden sm:inline"> &bull; {t('chat.window.directChannel')}</span>
               </p>
             </div>
           </Link>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => handleStartCall('audio')}
             disabled={ringingFromPeer}
-            className={`neu-btn w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-success transition-all ${
+            className={`w-9 h-9 rounded-full flex items-center justify-center text-link hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors ${
               ringingFromPeer ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
             }`}
             title={ringingFromPeer ? t('chat.window.answerIncomingFirst') : t('chat.window.startVoiceTitle')}
           >
-            <Phone className="w-4 h-4 text-emerald-500 stroke-[2.2]" />
+            <Phone className="w-5 h-5" weight="fill" />
           </button>
 
           <button
             type="button"
             onClick={() => handleStartCall('video')}
             disabled={ringingFromPeer}
-            className={`neu-btn w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-link transition-all ${
+            className={`w-9 h-9 rounded-full flex items-center justify-center text-link hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors ${
               ringingFromPeer ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
             }`}
             title={ringingFromPeer ? t('chat.window.answerIncomingFirst') : t('chat.window.startVideoTitle')}
           >
-            <VideoCamera className="w-4 h-4 text-link stroke-[2.2]" />
+            <VideoCamera className="w-5 h-5" weight="fill" />
           </button>
 
           <button
             type="button"
             onClick={() => setShowProfilePanel(prev => !prev)}
-            className={`neu-btn w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+            className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
               showProfilePanel
-                ? 'neu-pressed text-link border border-primary/40'
-                : 'text-slate-700 dark:text-slate-200 hover:text-link'
+                ? 'bg-primary/15 text-link'
+                : 'text-link hover:bg-slate-100 dark:hover:bg-slate-700/60'
             }`}
             title={showProfilePanel ? t('chat.window.hideInfoTitle') : t('chat.window.convInfoTitle')}
           >
-            <Info className="w-4 h-4 stroke-[2.2]" />
+            <Info className="w-5 h-5" weight={showProfilePanel ? 'fill' : 'regular'} />
           </button>
         </div>
       </div>
@@ -1399,9 +1442,9 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
           <div
             ref={scrollRef}
             onScroll={handleScroll}
-            className="flex-1 overflow-y-auto bg-slate-50/40 dark:bg-slate-900/40 min-h-0"
+            className="flex-1 overflow-y-auto bg-white dark:bg-slate-900 min-h-0"
           >
-            <div className="px-4 md:px-6 py-4">
+            <div className="px-3 sm:px-5 py-3 sm:py-4">
               {loading ? (
                 <div className="flex flex-col items-center justify-center py-24 text-tertiary">
                   <SpinnerGap className="w-8 h-8 text-link animate-spin mb-2" />
@@ -1428,32 +1471,50 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                     const isMe = msg.sender_id === currentUser.id;
                     const prevMsg = messages[idx - 1];
                     const nextMsg = messages[idx + 1];
-                    const showAvatar = !prevMsg || prevMsg.sender_id !== msg.sender_id;
                     const showDate = !prevMsg || new Date(msg.created_at).toDateString() !== new Date(prevMsg.created_at).toDateString();
+                    const nextShowDate = Boolean(nextMsg && new Date(nextMsg.created_at).toDateString() !== new Date(msg.created_at).toDateString());
+                    const sameGroupAsPrev = Boolean(prevMsg && prevMsg.sender_id === msg.sender_id && !showDate && (new Date(msg.created_at) - new Date(prevMsg.created_at) <= 5 * 60 * 1000));
+                    const sameGroupAsNext = Boolean(nextMsg && nextMsg.sender_id === msg.sender_id && !nextShowDate && (new Date(nextMsg.created_at) - new Date(msg.created_at) <= 5 * 60 * 1000));
+                    const showAvatar = !sameGroupAsNext;
                     const showTime = shouldShowTimestamp(msg, nextMsg);
                     const isHighlighted = highlightedMessageId === msg.id;
+                    const bubbleRadius = isMe
+                      ? sameGroupAsPrev && sameGroupAsNext
+                        ? 'rounded-[1.25rem] rounded-r-md'
+                        : sameGroupAsPrev
+                        ? 'rounded-[1.25rem] rounded-tr-md'
+                        : sameGroupAsNext
+                        ? 'rounded-[1.25rem] rounded-br-md'
+                        : 'rounded-[1.25rem]'
+                      : sameGroupAsPrev && sameGroupAsNext
+                      ? 'rounded-[1.25rem] rounded-l-md'
+                      : sameGroupAsPrev
+                      ? 'rounded-[1.25rem] rounded-tl-md'
+                      : sameGroupAsNext
+                      ? 'rounded-[1.25rem] rounded-bl-md'
+                      : 'rounded-[1.25rem]';
 
                     return (
                       <React.Fragment key={msg.id}>
                         {showDate && (
                           <div className="flex justify-center my-4">
-                            <span className="neu-flat-sm text-2xs font-extrabold uppercase tracking-wider text-tertiary dark:text-tertiary px-3 py-1 rounded-lg">
+                            <span className="text-[11px] font-semibold text-tertiary dark:text-tertiary px-2.5 py-0.5 rounded-full bg-slate-100/80 dark:bg-slate-800/80">
                               {formatDateLabel(msg.created_at, language)}
                             </span>
                           </div>
                         )}
                         <motion.div
                           id={`msg-${msg.id}`}
-                          initial={{ opacity: 0, y: 10 }}
+                          initial={{ opacity: 0, y: 6 }}
                           animate={{ opacity: 1, y: 0 }}
-                          className={`flex ${isMe ? 'justify-end' : 'justify-start'} ${showAvatar ? 'mt-4 sm:mt-5' : 'mt-2 sm:mt-2.5'} transition-all duration-300 rounded-2xl ${
+                          className={`flex ${isMe ? 'justify-end' : 'justify-start'} ${sameGroupAsPrev ? 'mt-0.5' : 'mt-3'} transition-all duration-300 rounded-2xl ${
                             isHighlighted ? 'ring-4 ring-primary/60 bg-primary/10 p-1.5 -m-1.5 shadow-lg' : ''
                           }`}
                         >
                           {!isMe && (
-                            <div className={`neu-flat-sm w-8 h-8 rounded-xl overflow-hidden shrink-0 mr-2.5 self-end p-0.5 ${showAvatar ? '' : 'invisible'}`}>
+                            <div className={`w-7 h-7 rounded-full overflow-hidden shrink-0 mr-2 self-end bg-slate-100 dark:bg-slate-800 ${showAvatar ? '' : 'invisible'}`}>
                               {otherUser.photoUrl ? (
-                                <img src={otherUser.photoUrl} alt="" className="w-full h-full object-cover rounded-lg" />
+                                <img src={otherUser.photoUrl} alt="" className="w-full h-full object-cover" />
                               ) : (
                                 <div className="w-full h-full flex items-center justify-center text-link font-black text-xs">
                                   {otherUser.name?.[0] || '?'}
@@ -1461,11 +1522,11 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                               )}
                             </div>
                           )}
-                          <div className={`max-w-[82%] md:max-w-[68%] flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                            <div className={`px-4 py-2.5 relative ${
+                          <div className={`max-w-[78%] sm:max-w-[68%] flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
+                            <div className={`px-3.5 py-2 relative ${bubbleRadius} ${
                               isMe
-                                ? 'neu-btn-primary rounded-2xl rounded-br-sm shadow-md'
-                                : 'neu-flat rounded-2xl rounded-bl-sm text-slate-800 dark:text-slate-100 font-medium'
+                                ? 'bg-primary text-white'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
                             }`}>
                               {(() => {
                                 const isImage = msg.message_type === 'image' || (msg.content && /\.(jpg|jpeg|png|webp|gif|heic)(\?.*)?$/i.test(msg.content.split('\n')[0]));
@@ -1567,8 +1628,8 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                               )}
                             </div>
                             {showTime && (
-                              <div className="flex items-center gap-1.5 mt-1.5 px-1">
-                                <span className="text-xs text-tertiary dark:text-tertiary font-semibold tabular-nums">
+                              <div className="flex items-center gap-1 mt-1 px-1">
+                                <span className="text-[11px] text-tertiary dark:text-tertiary font-medium tabular-nums">
                                   {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                 </span>
                                 {isMe && (
@@ -1593,7 +1654,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                 </>
               )}
 
-              {/* Typing Indicator (Squircle bars) */}
+              {/* Typing Indicator */}
               <AnimatePresence>
                 {isTyping && (
                   <motion.div
@@ -1602,19 +1663,19 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                     exit={{ opacity: 0, scale: 0.8, y: 10 }}
                     className="flex justify-start mt-2"
                   >
-                    <div className="neu-flat-sm w-8 h-8 rounded-xl overflow-hidden mr-2.5 shrink-0 p-0.5">
+                    <div className="w-7 h-7 rounded-full overflow-hidden mr-2 shrink-0 self-end bg-slate-100 dark:bg-slate-800">
                       {otherUser.photoUrl ? (
-                        <img src={otherUser.photoUrl} alt="" className="w-full h-full object-cover rounded-lg" />
+                        <img src={otherUser.photoUrl} alt="" className="w-full h-full object-cover" />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-link font-black text-xs">
                           {otherUser.name?.[0] || '?'}
                         </div>
                       )}
                     </div>
-                    <div className="neu-flat rounded-2xl rounded-bl-sm px-4 py-3 flex items-center gap-1.5">
-                      <motion.div className="w-1.5 h-1.5 bg-primary rounded-xs" animate={{ y: [0, -4, 0] }} transition={{ duration: 0.6, repeat: Infinity, delay: 0 }} />
-                      <motion.div className="w-1.5 h-1.5 bg-primary rounded-xs" animate={{ y: [0, -4, 0] }} transition={{ duration: 0.6, repeat: Infinity, delay: 0.2 }} />
-                      <motion.div className="w-1.5 h-1.5 bg-primary rounded-xs" animate={{ y: [0, -4, 0] }} transition={{ duration: 0.6, repeat: Infinity, delay: 0.4 }} />
+                    <div className="bg-slate-100 dark:bg-slate-800 rounded-[1.25rem] px-3.5 py-2.5 flex items-center gap-1">
+                      <motion.div className="w-1.5 h-1.5 bg-slate-400 dark:bg-slate-500 rounded-full" animate={{ y: [0, -4, 0] }} transition={{ duration: 0.6, repeat: Infinity, delay: 0 }} />
+                      <motion.div className="w-1.5 h-1.5 bg-slate-400 dark:bg-slate-500 rounded-full" animate={{ y: [0, -4, 0] }} transition={{ duration: 0.6, repeat: Infinity, delay: 0.2 }} />
+                      <motion.div className="w-1.5 h-1.5 bg-slate-400 dark:bg-slate-500 rounded-full" animate={{ y: [0, -4, 0] }} transition={{ duration: 0.6, repeat: Infinity, delay: 0.4 }} />
                     </div>
                   </motion.div>
                 )}
@@ -1665,12 +1726,12 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
             </div>
           )}
 
-          {/* Bottom Composer Bar (Option 1) */}
+          {/* Bottom Composer Bar (Messenger-style) */}
           <div
-            className="p-3 sm:p-3.5 neu-flat border-t border-slate-200/80 dark:border-white/10 shrink-0"
-            style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))' }}
+            className="px-2.5 py-2 sm:px-4 sm:py-3 bg-white dark:bg-slate-800 border-t border-slate-200/80 dark:border-white/10 shrink-0"
+            style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))' }}
           >
-            <form onSubmit={handleSend} className="flex gap-2 max-w-4xl mx-auto items-center">
+            <form onSubmit={handleSend} className="flex gap-1.5 sm:gap-2 max-w-4xl mx-auto items-center">
               <input
                 type="file"
                 ref={fileInputRef}
@@ -1682,24 +1743,24 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploadingAttachment}
-                className="neu-btn w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center transition-all shrink-0 cursor-pointer text-slate-700 dark:text-slate-200 hover:text-link"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-colors shrink-0 cursor-pointer text-link hover:bg-slate-100 dark:hover:bg-slate-700/60"
                 title={t('chat.window.attachTitle')}
               >
-                <Paperclip className="w-4 h-4 stroke-[2.2]" />
+                <Paperclip className="w-5 h-5" weight="bold" />
               </button>
-              <div className="neu-inset flex-1 flex items-center rounded-xl px-3.5 h-10 sm:h-11 transition-all">
+              <div className="flex-1 flex items-center rounded-full bg-slate-100 dark:bg-slate-700/70 px-3.5 sm:px-4 h-9 sm:h-10 transition-all">
                 <input
                   type="text"
                   value={newMessage}
                   onChange={handleTyping}
                   placeholder={selectedAttachment ? t('chat.window.captionPlaceholder') : t('chat.window.messagePlaceholder', { name: otherUser.name })}
-                  className="w-full bg-transparent border-0 px-1 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 outline-none focus:outline-none focus:ring-0 placeholder:text-tertiary placeholder:font-normal min-w-0"
+                  className="w-full bg-transparent border-0 text-sm font-medium text-slate-900 dark:text-slate-100 outline-none focus:outline-none focus:ring-0 placeholder:text-tertiary placeholder:font-normal min-w-0"
                 />
               </div>
               <button
                 type="submit"
                 disabled={(!newMessage.trim() && !selectedAttachment) || uploadingAttachment}
-                className="neu-btn-primary px-3.5 sm:px-4 h-10 sm:h-11 rounded-xl flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:pointer-events-none shrink-0 cursor-pointer shadow-md text-xs font-black"
+                className="w-9 h-9 sm:w-auto sm:px-4 sm:h-10 rounded-full bg-primary hover:bg-primary/90 text-white flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:pointer-events-none shrink-0 cursor-pointer text-xs font-bold"
                 title={t('chat.window.sendMsgTitle')}
               >
                 {uploadingAttachment ? (
@@ -1707,7 +1768,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                 ) : (
                   <>
                     <span className="hidden sm:inline">{t('chat.window.sendBtn')}</span>
-                    <PaperPlaneRight className="w-3.5 h-3.5" />
+                    <PaperPlaneRight className="w-4 h-4" weight="fill" />
                   </>
                 )}
               </button>
@@ -1732,33 +1793,31 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
             const dossierBody = (
               <div className="space-y-4">
                 {/* Compact Identity Card */}
-                <div className="neu-flat-sm p-3 rounded-xl flex items-center justify-between gap-3 border border-slate-200/80 dark:border-white/10">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-xl overflow-hidden p-0.5 flex items-center justify-center bg-slate-100 dark:bg-slate-800 shrink-0">
+                <div className="neu-flat-sm p-3 rounded-xl flex items-center gap-3 border border-slate-200/80 dark:border-white/10">
+                  <div className="relative w-11 h-11 shrink-0">
+                    <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center bg-slate-100 dark:bg-slate-800">
                       {otherUser.photoUrl ? (
-                        <img src={otherUser.photoUrl} alt="" className="w-full h-full object-cover rounded-lg" />
+                        <img src={otherUser.photoUrl} alt="" className="w-full h-full object-cover" />
                       ) : (
                         <UserCircle className="w-8 h-8 text-link" />
                       )}
                     </div>
-                    <div className="min-w-0">
-                      <h4 className="font-display font-black text-xs sm:text-sm text-slate-900 dark:text-white truncate">
-                        {otherUser.name}
-                      </h4>
-                      <p className="text-2xs text-tertiary font-semibold truncate">
-                        {partnerProfile?.role ? (partnerProfile.role === 'provider' ? t('chat.window.defaultProvider') : t('common.roles.patient')) : t('chat.window.healthcareContact')}
-                      </p>
-                    </div>
+                    <span
+                      className={`absolute bottom-0 right-0 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 ${
+                        partnerOnline ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'
+                      }`}
+                      aria-label={partnerOnline ? t('chat.list.online') : t('chat.list.offline')}
+                      title={partnerOnline ? t('chat.list.online') : t('chat.list.offline')}
+                    />
                   </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-[0.5625rem] font-black uppercase tracking-wider shrink-0 border ${
-                      partnerOnline
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-slate-200/70 dark:bg-slate-800 border-slate-300/80 dark:border-white/10 text-tertiary'
-                    }`}
-                  >
-                    {partnerOnline ? t('chat.list.online') : t('chat.list.offline')}
-                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="font-display font-black text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+                      {otherUser.name}
+                    </h4>
+                    <p className="text-2xs text-tertiary font-semibold truncate">
+                      {partnerProfile?.role ? (partnerProfile.role === 'provider' ? t('chat.window.defaultProvider') : t('common.roles.patient')) : t('chat.window.healthcareContact')}
+                    </p>
+                  </div>
                 </div>
 
                 {/* 1. SEARCH IN THREAD */}

@@ -18,7 +18,6 @@ import {
   TextAa,
   ArrowCounterClockwise,
 } from '@phosphor-icons/react';
-import toast from 'react-hot-toast';
 import DashboardLayout from '@/layouts/DashboardLayout';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -200,9 +199,6 @@ const SettingsPage = () => {
     setSoundEnabled(next);
     if (next) {
       playToastSound('success');
-      toast.success(t('settings.notifications.soundOnToast'));
-    } else {
-      toast.success(t('settings.notifications.soundOffToast'));
     }
   };
 
@@ -220,11 +216,6 @@ const SettingsPage = () => {
     } catch {
       // ignore
     }
-    toast.success(
-      next
-        ? t('settings.personalization.storageSavedToast')
-        : t('settings.personalization.storageResetToast')
-    );
   };
 
   const currentSectionMeta = sections.find((s) => s.id === activeSection) || sections[0];
@@ -449,9 +440,6 @@ const SettingsPage = () => {
                             type="button"
                             onClick={() => {
                               setColorTheme(palette.id);
-                              toast.success(
-                                t('settings.appearance.paletteToast', { label: palette.label })
-                              );
                             }}
                             aria-label={palette.label}
                             aria-pressed={isSelected}
@@ -500,7 +488,6 @@ const SettingsPage = () => {
                           type="button"
                           onClick={() => {
                             setColorTheme('trust-blue');
-                            toast.success(t('settings.appearance.paletteResetToast'));
                           }}
                           className="neu-btn px-3 py-1.5 min-h-[2.25rem] rounded-xl text-xs font-bold text-link inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                         >
@@ -548,12 +535,6 @@ const SettingsPage = () => {
                             type="button"
                             onClick={() => {
                               setUiScale(preset.id);
-                              toast.success(
-                                t('settings.appearance.displayToast', {
-                                  label: presetLabel,
-                                  percentage: preset.percentage,
-                                })
-                              );
                             }}
                             aria-pressed={isSelected}
                             className={`text-left p-3 rounded-2xl transition-all cursor-pointer min-h-[2.75rem] flex flex-col justify-between gap-2.5 ${
@@ -604,7 +585,6 @@ const SettingsPage = () => {
                           type="button"
                           onClick={() => {
                             setUiScale('auto');
-                            toast.success(t('settings.appearance.resetAutoToast'));
                           }}
                           className="neu-btn px-3 py-1.5 min-h-[2.25rem] rounded-xl text-xs font-bold text-link inline-flex items-center gap-1.5 cursor-pointer"
                         >
@@ -647,7 +627,6 @@ const SettingsPage = () => {
                           type="button"
                           onClick={() => {
                             setLanguage(opt.code);
-                            toast.success(opt.toastMsg);
                           }}
                           aria-pressed={active}
                           className={`relative text-left p-3.5 rounded-xl transition-colors cursor-pointer min-h-[2.75rem] flex items-center justify-between gap-3 ${

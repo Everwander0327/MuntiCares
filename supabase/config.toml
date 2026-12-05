@@ -420,3 +420,6 @@ verify_jwt = false # Function validates user JWTs and a separate dispatch creden
 
 [functions.account-setup]
 verify_jwt = false # Handler validates the user JWT with Supabase Auth.
+
+[functions.ice-servers]
+verify_jwt = false # Handler validates the user JWT with Supabase Auth.

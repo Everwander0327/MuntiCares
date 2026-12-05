@@ -20,11 +20,12 @@ export const CallProvider = ({ children }) => {
   const [incomingCall, setIncomingCall] = useState(null);
   const [callDeclinedByPeer, setCallDeclinedByPeer] = useState(false);
   const [callCancelledByPeer, setCallCancelledByPeer] = useState(false);
+  const [callEndedByPeer, setCallEndedByPeer] = useState(false);
 
   // The call this device is currently inside. Broadcasts naming a different call are
   // leftovers from a previous one between the same pair and must not end a live call.
   const activeCallIdRef = useRef(null);
-  const noticeTimersRef = useRef({ declined: null, cancelled: null });
+  const noticeTimersRef = useRef({ declined: null, cancelled: null, ended: null });
   // One persistent outbound channel per peer: channels are returned by topic, so a
   // second dial-then-cancel within 3 s used to race the first channel's removal timer
   // and drop the cancel.
@@ -83,6 +84,45 @@ export const CallProvider = ({ children }) => {
     noticeTimersRef.current[key] = setTimeout(() => setter(false), 3000);
   }, []);
 
+  const clearNotices = useCallback(() => {
+    Object.keys(noticeTimersRef.current).forEach((key) => {
+      clearTimeout(noticeTimersRef.current[key]);
+      noticeTimersRef.current[key] = null;
+    });
+    setCallDeclinedByPeer(false);
+    setCallCancelledByPeer(false);
+    setCallEndedByPeer(false);
+  }, []);
+
+  // Keep sibling browser tabs in sync so accepting or declining on one tab stops the
+  // ringtone on the rest instead of letting them time out and mark the call missed.
+  const notifySiblingTabs = useCallback((callId) => {
+    if (!callId || typeof BroadcastChannel === 'undefined') return;
+    try {
+      const bc = new BroadcastChannel('munticares-calls');
+      bc.postMessage({ type: 'call_handled', callId });
+      bc.close();
+    } catch { /* ignore unsupported contexts */ }
+  }, []);
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return undefined;
+    let bc;
+    try {
+      bc = new BroadcastChannel('munticares-calls');
+      bc.onmessage = (event) => {
+        if (event.data?.type === 'call_handled' && event.data.callId) {
+          refuseCall(event.data.callId);
+        }
+      };
+    } catch {
+      return undefined;
+    }
+    return () => {
+      try { bc.close(); } catch { /* ignore */ }
+    };
+  }, [refuseCall]);
+
   useEffect(() => {
     const timers = noticeTimersRef.current;
     return () => {
@@ -93,31 +133,59 @@ export const CallProvider = ({ children }) => {
   useEffect(() => {
     if (!user?.id) return undefined;
 
-    const channel = supabase.channel('calls_' + user.id, { config: { private: true } });
-    channel
-      .on('broadcast', { event: 'incoming_call' }, (payload) => {
-        const { sender_id, sender_name, call_type, call_id } = payload.payload;
-        presentIncomingCall({ senderId: sender_id, senderName: sender_name, callType: call_type, callId: call_id, source: 'broadcast' });
-      })
-      .on('broadcast', { event: 'call_declined' }, (payload) => {
-        const callId = payload.payload?.call_id || null;
-        if (callId && activeCallIdRef.current && callId !== activeCallIdRef.current) return;
-        flashNotice('declined', setCallDeclinedByPeer);
-      })
-      .on('broadcast', { event: 'call_ended' }, (payload) => {
-        const callId = payload.payload?.call_id || null;
-        if (callId && activeCallIdRef.current && callId !== activeCallIdRef.current) return;
-        // Only drop the ring when it belongs to the call that just ended.
-        const current = incomingCallRef.current;
-        if (!current || !callId || current.callId === callId) setRing(null);
-        if (activeCallIdRef.current && (!callId || callId === activeCallIdRef.current)) {
-          activeCallIdRef.current = null;
-        }
-        flashNotice('cancelled', setCallCancelledByPeer);
-      })
-      .subscribe();
+    let disposed = false;
+    let retryTimer = null;
+    let activeChannel = null;
 
-    return () => { supabase.removeChannel(channel); };
+    const connect = () => {
+      if (disposed) return;
+      const channel = supabase.channel('calls_' + user.id, { config: { private: true } });
+      activeChannel = channel;
+      channel
+        .on('broadcast', { event: 'incoming_call' }, (payload) => {
+          const { sender_id, sender_name, call_type, call_id } = payload.payload;
+          presentIncomingCall({ senderId: sender_id, senderName: sender_name, callType: call_type, callId: call_id, source: 'broadcast' });
+        })
+        .on('broadcast', { event: 'call_declined' }, (payload) => {
+          const callId = payload.payload?.call_id || null;
+          if (callId && activeCallIdRef.current && callId !== activeCallIdRef.current) return;
+          flashNotice('declined', setCallDeclinedByPeer);
+        })
+        .on('broadcast', { event: 'call_ended' }, (payload) => {
+          const callId = payload.payload?.call_id || null;
+          if (callId && activeCallIdRef.current && callId !== activeCallIdRef.current) return;
+          const current = incomingCallRef.current;
+          const matchedRing = Boolean(current && (!callId || current.callId === callId));
+          const matchedActive = Boolean(activeCallIdRef.current && (!callId || callId === activeCallIdRef.current));
+          // Only drop the ring when it belongs to the call that just ended.
+          if (matchedRing) setRing(null);
+          if (matchedActive) activeCallIdRef.current = null;
+          // Show the "Call Cancelled" modal only if the user was actively looking at a ring;
+          // an already-connected call uses `callEndedByPeer` so normal hangup does not pop a cancel modal.
+          if (matchedRing) flashNotice('cancelled', setCallCancelledByPeer);
+          if (matchedActive) flashNotice('ended', setCallEndedByPeer);
+        })
+        .subscribe((status) => {
+          if (disposed || activeChannel !== channel) return;
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            supabase.removeChannel(channel);
+            if (!retryTimer) {
+              retryTimer = setTimeout(() => {
+                retryTimer = null;
+                connect();
+              }, 2000);
+            }
+          }
+        });
+    };
+
+    connect();
+
+    return () => {
+      disposed = true;
+      clearTimeout(retryTimer);
+      if (activeChannel) supabase.removeChannel(activeChannel);
+    };
   }, [user?.id, presentIncomingCall, flashNotice, setRing]);
 
   /*
@@ -237,31 +305,35 @@ export const CallProvider = ({ children }) => {
     if (incomingCall.callId) logCallEvent(incomingCall.callId, user.id, 'call_accepted', { role });
     const callType = incomingCall.callType || 'video';
     const callParam = incomingCall.callId ? `&call=${incomingCall.callId}` : '';
+    clearNotices();
     activeCallIdRef.current = incomingCall.callId || null;
+    notifySiblingTabs(incomingCall.callId);
     navigate(`/${role}/messages?partner=${incomingCall.sender_id}&name=${encodeURIComponent(incomingCall.sender_name || '')}&startCall=${callType}&ts=${Date.now()}${callParam}${callType === 'video' ? '&startVideo=1' : ''}`);
     // Refused, not just cleared: the row keeps its 'ringing' status until the connection
     // is recorded, and the recovery poll would otherwise re-present it over a live call.
     refuseCall(incomingCall.callId);
-  }, [incomingCall, navigate, refuseCall, t, user]);
+  }, [clearNotices, incomingCall, navigate, notifySiblingTabs, refuseCall, t, user]);
 
   const rejectCall = useCallback(() => {
     if (!incomingCall || !user) return;
     if (incomingCall.callId) {
       markCallDeclined(incomingCall.callId);
       logCallEvent(incomingCall.callId, user.id, 'call_declined', {});
+      notifySiblingTabs(incomingCall.callId);
     }
     sendToPeer(incomingCall.sender_id, 'call_declined', { call_id: incomingCall.callId || null });
     refuseCall(incomingCall.callId);
-  }, [incomingCall, refuseCall, sendToPeer, user]);
+  }, [incomingCall, notifySiblingTabs, refuseCall, sendToPeer, user]);
 
   const startCallBroadcast = useCallback((targetUserId, callerName, callType = 'video', callId = null) => {
+    clearNotices();
     activeCallIdRef.current = callId;
     sendToPeer(targetUserId, 'incoming_call', {
       sender_name: callerName,
       call_type: callType,
       call_id: callId,
     });
-  }, [sendToPeer]);
+  }, [clearNotices, sendToPeer]);
 
   const sendCallEnded = useCallback((targetUserId, callId = null) => {
     sendToPeer(targetUserId, 'call_ended', { call_id: callId });
@@ -280,8 +352,9 @@ export const CallProvider = ({ children }) => {
   }, [incomingCall, refuseCall, user?.id]);
 
   const markActiveCall = useCallback((callId) => {
+    if (callId) clearNotices();
     activeCallIdRef.current = callId || null;
-  }, []);
+  }, [clearNotices]);
 
   return (
     <CallContext.Provider value={{
@@ -290,6 +363,7 @@ export const CallProvider = ({ children }) => {
       rejectCall,
       callDeclinedByPeer,
       callCancelledByPeer,
+      callEndedByPeer,
       startCallBroadcast,
       sendCallEnded,
       markActiveCall,

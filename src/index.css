@@ -204,6 +204,20 @@ a,
   --d: 7px;
   --b: 16px;
   --r: 26px;
+
+  /* Progressive gradient interpolation space (Modern Web Guidance) */
+  --in-oklab: ;
+
+  /* Adaptive Liquid Glass optical tuning (lifted in light mode, smoked in dark mode) */
+  --lg-saturate: 185%;
+  --lg-bright: 1.18;
+  --lg-contrast: 0.92;
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+  }
 }
 
 html.dark,
@@ -245,6 +259,9 @@ html.dark[data-color-theme] {
   --match-home-bg-rgb: var(--primary-light-rgb);
   --match-home-fg-rgb: var(--neu-dark-primary-fg-rgb);
   --match-home-border-rgb: var(--surface-dark-card-rgb);
+  --lg-saturate: 195%;
+  --lg-bright: 0.7;
+  --lg-contrast: 1.06;
 }
 
 /* 2. Botanical Sage */
@@ -1437,10 +1454,6 @@ select:focus {
   }
 }
 
-.neu-flat:active:not(button):not(a):not([role="button"]):not(.neu-btn):not(.neu-btn-primary) {
-  box-shadow: 0 2px 6px rgb(var(--ink-rgb) / 0.03) !important;
-}
-
 .dark .neu-flat {
   background: rgb(var(--surface-dark-card-rgb));
   box-shadow: 0 10px 25px -4px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
@@ -1453,28 +1466,16 @@ select:focus {
   }
 }
 
-.dark .neu-flat:active:not(button):not(a):not([role="button"]):not(.neu-btn):not(.neu-btn-primary) {
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4) !important;
-}
-
 .neu-flat-sm {
   background: rgb(var(--surface-subtle));
   box-shadow: 0 1px 3px rgb(var(--ink-rgb) / 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
   border: 1px solid rgb(var(--surface-border));
 }
 
-.neu-flat-sm:active:not(button):not(a):not([role="button"]):not(.neu-btn):not(.neu-btn-primary) {
-  box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.05) !important;
-}
-
 .dark .neu-flat-sm {
   background: rgb(var(--surface-dark-subtle-rgb));
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
   border: 1px solid rgb(var(--surface-border));
-}
-
-.dark .neu-flat-sm:active:not(button):not(a):not([role="button"]):not(.neu-btn):not(.neu-btn-primary) {
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3) !important;
 }
 
 .neu-convex {
@@ -3212,166 +3213,411 @@ html.dark .toast-aurora::before {
   .mc-bottom-nav * { transition: none !important; }
 }
 
-/* Neumorphic Mobile Bottom Navigation (Docked flush to screen bottom) */
-.mc-bottom-nav {
-  --nav-d: 0.25rem;
-  --nav-b: 0.625rem;
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  width: 100%;
-  padding: 0.375rem max(0.375rem, env(safe-area-inset-right, 0px)) max(0.375rem, env(safe-area-inset-bottom, 0px)) max(0.375rem, env(safe-area-inset-left, 0px));
-  border-radius: 1.125rem 1.125rem 0 0;
-  background: var(--bg);
-  box-shadow: 0 calc(var(--nav-d) * -1.2) calc(var(--nav-b) * 1.4) rgba(15, 23, 42, 0.08),
-              inset 0 1px 0 var(--hi);
+/* ==========================================================================
+   Floating Liquid Glass Navigation Chrome (Topbar, Sidebar, Dock, Popovers)
+   Clear optical liquid glass: light mode lifts dark backdrops brightly while
+   dark mode smokes bright backdrops, preserving curved lens refraction AND
+   crisp foreground text/icon contrast without milky frost.
+   ========================================================================== */
+.mc-liquid-glass {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+  backdrop-filter: blur(5px) saturate(var(--lg-saturate, 185%)) brightness(var(--lg-bright, 1.18)) contrast(var(--lg-contrast, 0.92));
+  -webkit-backdrop-filter: blur(5px) saturate(var(--lg-saturate, 185%)) brightness(var(--lg-bright, 1.18)) contrast(var(--lg-contrast, 0.92));
+  background: rgb(var(--surface-card-rgb) / 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow:
+    0 14px 36px -10px rgb(var(--ink-rgb) / 0.16),
+    0 2px 8px -2px rgb(var(--ink-rgb) / 0.07),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+    inset 1px 0 1px rgba(255, 255, 255, 0.72),
+    inset 0 -1.5px 2px rgb(var(--ink-rgb) / 0.09),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.6);
 }
 
-html.dark .mc-bottom-nav {
-  box-shadow: 0 calc(var(--nav-d) * -1.2) calc(var(--nav-b) * 1.5) rgba(0, 0, 0, 0.42),
-              inset 0 1px 0 var(--hi);
+html.dark .mc-liquid-glass {
+  background: rgb(var(--surface-dark-card-rgb) / 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    0 18px 42px -10px rgba(2, 6, 14, 0.68),
+    0 3px 10px -2px rgba(2, 6, 14, 0.42),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.42),
+    inset 1px 0 1px rgba(255, 255, 255, 0.22),
+    inset 0 -1.5px 2px rgba(2, 6, 14, 0.48),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+
+/* Topbar floating liquid glass */
+.mc-liquid-glass--topbar {
+  background: rgb(var(--surface-card-rgb) / 0.42);
+}
+
+html.dark .mc-liquid-glass--topbar {
+  background: rgb(var(--surface-dark-card-rgb) / 0.44);
+}
+
+/* Floating liquid glass sidebar panel */
+.mc-liquid-glass--sidebar {
+  background: rgb(var(--surface-card-rgb) / 0.46);
+}
+
+html.dark .mc-liquid-glass--sidebar {
+  background: rgb(var(--surface-dark-card-rgb) / 0.46);
+}
+
+/* Floating mobile pill dock: clear water-drop glass with lifted readability */
+.mc-liquid-glass--dock {
+  background: rgb(var(--surface-card-rgb) / 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 18px 40px -8px rgb(var(--ink-rgb) / 0.22),
+    0 3px 10px -2px rgb(var(--ink-rgb) / 0.09),
+    inset 0 1.5px 1px rgba(255, 255, 255, 1),
+    inset 1px 0 1px rgba(255, 255, 255, 0.78),
+    inset 0 -1.5px 2px rgb(var(--ink-rgb) / 0.11),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.65);
+}
+
+html.dark .mc-liquid-glass--dock {
+  background: rgb(var(--surface-dark-card-rgb) / 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  box-shadow:
+    0 20px 44px -8px rgba(2, 6, 14, 0.72),
+    0 3px 12px -2px rgba(2, 6, 14, 0.44),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.46),
+    inset 1px 0 1px rgba(255, 255, 255, 0.24),
+    inset 0 -1.5px 2px rgba(2, 6, 14, 0.52),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+}
+
+/* Clean crystal selection lens (sidebar + bottom dock active item) */
+.mc-liquid-glass-active-pill {
+  background: rgba(255, 255, 255, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 4px 12px -3px rgb(var(--ink-rgb) / 0.14),
+    0 1px 2px rgb(var(--ink-rgb) / 0.06),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+    inset 0 -1px 1.5px rgb(var(--ink-rgb) / 0.08);
+}
+
+html.dark .mc-liquid-glass-active-pill {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    0 4px 14px -4px rgba(2, 6, 14, 0.58),
+    inset 0 1px 1px rgba(255, 255, 255, 0.4),
+    inset 0 -1px 1.5px rgba(2, 6, 14, 0.36);
+}
+
+/* Topbar clear recessed glass search capsule */
+.mc-liquid-glass-well {
+  background: rgba(255, 255, 255, 0.54);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow:
+    inset 0 1px 2px rgb(var(--ink-rgb) / 0.07),
+    0 1px 2px rgb(var(--ink-rgb) / 0.04);
+}
+
+.mc-liquid-glass-well:hover {
+  background: rgba(255, 255, 255, 0.68);
+  border-color: rgba(255, 255, 255, 0.94);
+}
+
+.mc-liquid-glass-well--open {
+  background: rgb(var(--surface-card-rgb) / 0.82);
+  border-color: rgb(var(--primary-rgb) / 0.45);
+  box-shadow: 0 0 0 2px rgb(var(--primary-rgb) / 0.14);
+}
+
+html.dark .mc-liquid-glass-well {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 2px rgba(2, 6, 14, 0.38);
+}
+
+html.dark .mc-liquid-glass-well:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+html.dark .mc-liquid-glass-well--open {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgb(var(--primary-light-rgb) / 0.5);
+  box-shadow: 0 0 0 2px rgb(var(--primary-light-rgb) / 0.18);
+}
+
+/* Clean chrome glass icon button */
+.mc-liquid-glass-btn {
+  background: rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow:
+    0 4px 12px -3px rgb(var(--ink-rgb) / 0.12),
+    inset 0 1px 1px rgba(255, 255, 255, 0.98),
+    inset 0 -1px 1px rgb(var(--ink-rgb) / 0.06);
+  transition: transform 0.18s cubic-bezier(0.32, 0.72, 0, 1), background-color 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.mc-liquid-glass-btn:hover {
+  background: rgba(255, 255, 255, 0.68);
+  border-color: rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 6px 14px -3px rgb(var(--ink-rgb) / 0.15),
+    inset 0 1px 1px rgba(255, 255, 255, 1);
+}
+
+.mc-liquid-glass-btn:active,
+.mc-liquid-glass-btn--active {
+  background: rgb(var(--primary-soft-rgb) / 0.6);
+  border-color: rgb(var(--primary-rgb) / 0.35);
+  transform: scale(0.96);
+}
+
+html.dark .mc-liquid-glass-btn {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 4px 12px -3px rgba(2, 6, 14, 0.5),
+    inset 0 1px 1px rgba(255, 255, 255, 0.3);
+}
+
+html.dark .mc-liquid-glass-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.32);
+}
+
+html.dark .mc-liquid-glass-btn:active,
+html.dark .mc-liquid-glass-btn--active {
+  background: rgb(var(--primary-light-rgb) / 0.22);
+  border-color: rgb(var(--primary-light-rgb) / 0.4);
+}
+
+/* Floating liquid glass popover (Notifications, Profile menu) */
+.mc-liquid-glass--popover {
+  background: rgb(var(--surface-card-rgb) / 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 22px 50px -10px rgb(var(--ink-rgb) / 0.22),
+    0 4px 14px -2px rgb(var(--ink-rgb) / 0.09),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+    inset 1px 0 1px rgba(255, 255, 255, 0.76),
+    inset 0 -1.5px 2px rgb(var(--ink-rgb) / 0.1),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.62);
+}
+
+html.dark .mc-liquid-glass--popover {
+  background: rgb(var(--surface-dark-card-rgb) / 0.46);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow:
+    0 24px 54px -10px rgba(2, 6, 14, 0.74),
+    0 4px 16px -2px rgba(2, 6, 14, 0.45),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.42),
+    inset 1px 0 1px rgba(255, 255, 255, 0.22),
+    inset 0 -1.5px 2px rgba(2, 6, 14, 0.5),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.15);
+}
+
+/* Clear glass recessed track & empty panel inside liquid glass popovers */
+.mc-liquid-glass-track {
+  background: rgba(255, 255, 255, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  box-shadow:
+    inset 0 1px 2.5px rgb(var(--ink-rgb) / 0.07),
+    0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+html.dark .mc-liquid-glass-track {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 3px rgba(2, 6, 14, 0.42);
+}
+
+/* Clear liquid-glass popover & public mobile drawer (GlobalSearch / Navbar menu) */
+.mc-liquid-glass-popover {
+  backdrop-filter: blur(7px) saturate(var(--lg-saturate, 185%)) brightness(var(--lg-bright, 1.18)) contrast(var(--lg-contrast, 0.92));
+  -webkit-backdrop-filter: blur(7px) saturate(var(--lg-saturate, 185%)) brightness(var(--lg-bright, 1.18)) contrast(var(--lg-contrast, 0.92));
+  background: rgb(var(--surface-card-rgb) / 0.54);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow:
+    0 20px 44px -10px rgb(var(--ink-rgb) / 0.2),
+    0 4px 12px -2px rgb(var(--ink-rgb) / 0.08),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
+    inset 0 -1px 1.5px rgb(var(--ink-rgb) / 0.08);
+}
+
+html.dark .mc-liquid-glass-popover {
+  background: rgb(var(--surface-dark-card-rgb) / 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 22px 48px -10px rgba(2, 6, 14, 0.74),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.34);
+}
+
+/* Foreground text & icon legibility on clear liquid glass */
+.mc-liquid-glass ~ * {
+  text-shadow:
+    0 0 2px rgb(var(--surface-card-rgb) / 0.85),
+    0 0 8px rgb(var(--surface-card-rgb) / 0.55);
+}
+
+.mc-liquid-glass ~ * svg {
+  filter: drop-shadow(0 0 1.5px rgb(var(--surface-card-rgb) / 0.82));
+}
+
+.mc-liquid-glass ~ * .text-tertiary,
+.mc-liquid-glass ~ * .text-txt-secondary {
+  color: rgb(var(--ink-rgb) / 0.82);
+}
+
+html.dark .mc-liquid-glass ~ * {
+  text-shadow:
+    0 1px 2px rgba(2, 6, 14, 0.85),
+    0 0 8px rgba(2, 6, 14, 0.55);
+}
+
+html.dark .mc-liquid-glass ~ * svg {
+  filter: drop-shadow(0 1px 2px rgba(2, 6, 14, 0.78));
+}
+
+html.dark .mc-liquid-glass ~ * .text-tertiary,
+html.dark .mc-liquid-glass ~ * .text-txt-darkSecondary {
+  color: rgb(var(--txt-dark-primary-rgb) / 0.86);
+}
+
+/* Solid-filled buttons and badges provide their own contrast — clear inherited glass halo */
+.mc-liquid-glass ~ * :is(.neu-btn-primary, .bg-primary, .bg-warning, .bg-danger),
+html.dark .mc-liquid-glass ~ * :is(.neu-btn-primary, .bg-primary, .bg-warning, .bg-danger) {
+  text-shadow: none;
+}
+
+.mc-liquid-glass ~ * :is(.neu-btn-primary, .bg-primary, .bg-warning, .bg-danger) svg,
+html.dark .mc-liquid-glass ~ * :is(.neu-btn-primary, .bg-primary, .bg-warning, .bg-danger) svg {
+  filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .mc-liquid-glass,
+  .mc-liquid-glass-popover {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgb(var(--surface-card-rgb)) !important;
+  }
+
+  html.dark .mc-liquid-glass,
+  html.dark .mc-liquid-glass-popover {
+    background: rgb(var(--surface-dark-card-rgb)) !important;
+  }
+}
+
+/* Floating Liquid Glass Mobile Pill Dock (iOS 26 style unified capsule) */
+.mc-bottom-nav {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.125rem;
+  width: calc(100% - 1.75rem);
+  max-width: 24.5rem;
+  margin: 0 auto;
+  padding: 0.3125rem;
+  border-radius: 9999px;
+  isolation: isolate;
 }
 
 .mc-bottom-nav .tab {
+  position: relative;
   cursor: pointer;
   flex: 1;
   min-width: 0;
-  min-height: 2.5rem;
+  min-height: 3rem;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
-  gap: 0.1875rem;
-  padding: 0.125rem 0;
-  font-size: 0.65rem;
+  justify-content: center;
+  gap: 0.125rem;
+  padding: 0.25rem 0.125rem;
+  border-radius: 9999px;
+  font-size: 0.625rem;
   line-height: 1.1;
   font-weight: 700;
-  color: var(--muted);
+  color: rgb(var(--ink-rgb) / 0.86);
   text-decoration: none;
-  transition: color 0.2s;
+  transition: color 0.18s ease, transform 0.16s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+html.dark .mc-bottom-nav .tab {
+  color: rgb(var(--txt-dark-primary-rgb) / 0.9);
+}
+
+.mc-bottom-nav .tab:hover:not([aria-current="page"]) {
+  color: rgb(var(--ink-rgb));
+}
+
+html.dark .mc-bottom-nav .tab:hover:not([aria-current="page"]) {
+  color: rgb(var(--txt-dark-primary-rgb));
+}
+
+.mc-bottom-nav .tab:not([aria-current="page"]):active .ico {
+  transform: scale(0.92);
 }
 
 .mc-bottom-nav .tab:focus-visible {
-  outline: 2px solid var(--active) !important;
+  outline: 2px solid var(--focus-ring) !important;
   outline-offset: 2px !important;
-  border-radius: 0.75rem;
+  border-radius: 9999px;
 }
 
 .mc-bottom-nav .ico {
   position: relative;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 0.625rem;
+  z-index: 10;
+  width: 1.5rem;
+  height: 1.375rem;
   display: grid;
   place-items: center;
-  transition: box-shadow 0.2s, color 0.2s;
-  box-shadow: calc(var(--nav-d) * 0.55) calc(var(--nav-d) * 0.55) calc(var(--nav-b) * 0.6) var(--lo),
-              calc(var(--nav-d) * -0.55) calc(var(--nav-d) * -0.55) calc(var(--nav-b) * 0.6) var(--hi);
+  transition: transform 0.18s cubic-bezier(0.32, 0.72, 0, 1), color 0.18s ease;
 }
 
 .mc-bottom-nav .ico svg {
-  width: 1.0625rem;
-  height: 1.0625rem;
-}
-
-.mc-bottom-nav .tab:not([aria-current="page"]):hover .ico {
-  box-shadow: calc(var(--nav-d) * 0.8) calc(var(--nav-d) * 0.8) calc(var(--nav-b) * 0.8) var(--lo),
-              calc(var(--nav-d) * -0.8) calc(var(--nav-d) * -0.8) calc(var(--nav-b) * 0.8) var(--hi);
-}
-
-.mc-bottom-nav .tab:active .ico,
-.mc-bottom-nav .tab[aria-current="page"] .ico {
-  box-shadow: inset calc(var(--nav-d) * 0.6) calc(var(--nav-d) * 0.6) calc(var(--nav-b) * 0.6) var(--lo),
-              inset calc(var(--nav-d) * -0.6) calc(var(--nav-d) * -0.6) calc(var(--nav-b) * 0.6) var(--hi);
-}
-
-.mc-bottom-nav .tab[aria-current="page"],
-.mc-bottom-nav .tab[aria-current="page"] .ico {
-  color: var(--active);
-}
-
-.mc-bottom-nav .center {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  justify-content: center;
-  position: relative;
-}
-
-.mc-bottom-nav .cwrap {
-  margin-top: -1.25rem;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.mc-bottom-nav .fab {
-  cursor: pointer;
-  position: relative;
-  width: 2.875rem;
-  height: 2.875rem;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: var(--on-accent);
-  text-decoration: none;
-  background: linear-gradient(145deg, var(--accent2), var(--accent));
-  box-shadow: calc(var(--nav-d) * 1.1) calc(var(--nav-d) * 1.1) calc(var(--nav-b) * 1.2) var(--lo),
-              calc(var(--nav-d) * -0.9) calc(var(--nav-d) * -0.9) calc(var(--nav-b) * 1.1) var(--hi),
-              inset 2px 2px 4px rgba(255, 255, 255, 0.3),
-              inset -3px -3px 6px rgba(0, 0, 0, 0.18);
-  transition: box-shadow 0.15s, transform 0.15s;
-}
-
-.mc-bottom-nav .fab svg {
   width: 1.25rem;
   height: 1.25rem;
 }
 
-.mc-bottom-nav .fab:active,
-.mc-bottom-nav .fab[aria-pressed="true"] {
-  box-shadow: inset 3px 3px 7px rgba(0, 0, 0, 0.25),
-              inset -2px -2px 5px rgba(255, 255, 255, 0.25);
-  transform: scale(0.96);
+.mc-bottom-nav .tab[aria-current="page"],
+.mc-bottom-nav .tab[aria-current="page"] .ico {
+  color: var(--text-link);
 }
 
-.mc-bottom-nav .fab:focus-visible {
-  outline: 2px solid var(--active) !important;
-  outline-offset: 4px !important;
+.mc-bottom-nav .tab--prominent:not([aria-current="page"]) .ico {
+  color: var(--text-link);
 }
 
 .mc-bottom-nav .badge {
   position: absolute;
-  top: -0.125rem;
-  right: -0.125rem;
-  min-width: 1.125rem;
-  height: 1.125rem;
-  padding: 0 0.25rem;
-  border-radius: 0.5625rem;
-  display: grid;
-  place-items: center;
-  background: var(--bg);
-  color: var(--active);
-  font-size: 0.65rem;
-  font-weight: 800;
-  box-shadow: 2px 2px 5px var(--lo), -2px -2px 5px var(--hi);
-}
-
-.mc-bottom-nav .ico .badge {
+  z-index: 2;
   top: -0.25rem;
-  right: -0.25rem;
+  right: -0.375rem;
   min-width: 1rem;
   height: 1rem;
-  font-size: 0.6rem;
+  padding: 0 0.25rem;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  background: #BC3030;
+  color: #ffffff;
+  font-size: 0.5875rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 5px rgb(var(--ink-rgb) / 0.2);
 }
 
-.mc-bottom-nav .clabel {
-  font-size: 0.65rem;
-  line-height: 1.1;
-  font-weight: 800;
-  color: var(--active);
+html.dark .mc-bottom-nav .badge {
+  border-color: rgb(var(--surface-dark-card-rgb));
+  box-shadow: 0 2px 6px rgba(2, 6, 14, 0.55);
 }
 
 @keyframes mc-brand-success-stroke {
@@ -3476,9 +3722,45 @@ html.dark .mc-bottom-nav {
   }
 }
 
+@keyframes mc-scan-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
+@keyframes mc-live-ping {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.72;
+  }
+  70% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .mc-triage-pulse {
     animation: mc-triage-pulse 2.2s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+  }
+
+  .mc-scan-bar--running {
+    animation: mc-scan-slide 1.85s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+  }
+
+  .mc-scan-bar--paused {
+    animation-play-state: paused;
+  }
+
+  .mc-live-ping--running {
+    animation: mc-live-ping 1.85s cubic-bezier(0.32, 0.72, 0, 1) infinite;
   }
 }
 
@@ -3486,6 +3768,11 @@ html.dark .mc-bottom-nav {
   .mc-triage-pulse {
     animation: none;
     opacity: 1;
+  }
+
+  .mc-scan-bar--running,
+  .mc-live-ping--running {
+    animation: none;
   }
 }
 
@@ -3528,15 +3815,19 @@ html.dark .mc-bottom-nav {
    Redesigned Auto-Match Neumorphic Surfaces (glow-free, 9-theme + dark aware)
    ============================================================================ */
 .mc-neu-sheet {
-  background-color: rgb(var(--surface-page));
-  border: 1.5px solid rgba(255, 255, 255, 0.82);
-  box-shadow: 0 8px 24px rgb(var(--ink-rgb) / 0.12);
+  background-color: rgb(var(--match-bg-rgb));
+  border: 1px solid rgb(var(--match-border-rgb));
+  box-shadow:
+    0 18px 44px rgb(var(--ink-rgb) / 0.14),
+    0 4px 12px rgb(var(--ink-rgb) / 0.06);
 }
 
 .dark .mc-neu-sheet {
-  background-color: rgb(var(--surface-dark-card-rgb));
-  border: 1px solid rgb(var(--surface-dark-border-rgb));
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  background-color: rgb(var(--match-bg-rgb));
+  border: 1px solid rgb(var(--match-border-rgb));
+  box-shadow:
+    0 22px 52px rgba(4, 10, 18, 0.56),
+    0 4px 14px rgba(4, 10, 18, 0.34);
 }
 
 .mc-neu-card {

@@ -8,7 +8,7 @@ const Section = ({ title, children }) => (
 );
 
 const PrivacyPolicy = () => (
-  <div className="bg-secondary dark:bg-slate-950 min-h-[calc(100dvh-4rem)] py-10 px-4 sm:px-6">
+  <div className="bg-secondary dark:bg-slate-950 min-h-[100dvh] pt-[calc(6.5rem+env(safe-area-inset-top,0px))] sm:pt-[calc(7.25rem+env(safe-area-inset-top,0px))] pb-10 px-4 sm:px-6">
     <div className="max-w-3xl mx-auto">
       <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-slate-900 dark:text-white tracking-tight">
         Privacy Policy

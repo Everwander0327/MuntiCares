@@ -100,12 +100,12 @@ function AppContent() {
 
   const toastPosition = isDesktop ? 'bottom-left' : 'top-center';
 
-  // Enforce max 2 active toasts to prevent clutter while keeping buttery smooth transitions
+  // Enforce max 1 active toast so consecutive actions replace instead of stacking
   const { toasts } = useToasterStore();
   useEffect(() => {
     toasts
       .filter((t) => t.visible)
-      .filter((_, i) => i >= 2)
+      .filter((_, i) => i >= 1)
       .forEach((t) => toast.dismiss(t.id));
   }, [toasts]);
 
@@ -192,7 +192,7 @@ function AppContent() {
           pointerEvents: 'none',
         }}
         toastOptions={{
-          duration: 3500,
+          duration: 2000,
           removeDelay: 1000,
         }}
       >

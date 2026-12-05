@@ -32,6 +32,7 @@ export default function FloatingRadarLauncher({
 
   const isSearching = activeMatch?.status === 'searching';
   const isMatched = activeMatch?.status === 'matched';
+  const isIdle = !isSearching && !isMatched;
   const radarDotCount = isSearching ? getRadarRoundDotCount(activeMatch) : 0;
   const elapsedClock = isSearching ? formatElapsedClock(activeMatch?.created_at, elapsedNowMs) : '';
 
@@ -59,9 +60,11 @@ export default function FloatingRadarLauncher({
       <button
         type="button"
         onClick={handleClick}
-        title={ariaLabel}
+        title={isIdle ? undefined : ariaLabel}
         aria-label={ariaLabel}
-        className={`inline-flex items-center gap-2 pl-[5px] pr-[13px] py-[5px] rounded-full cursor-pointer transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] ${pillSurfaceClass} ${FOCUS_RING_CLASS}`}
+        className={`group inline-flex items-center rounded-full cursor-pointer transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] ${
+          isIdle ? 'flex-row-reverse p-[5px]' : 'gap-2 pl-[5px] pr-[13px] py-[5px]'
+        } ${pillSurfaceClass} ${FOCUS_RING_CLASS}`}
       >
         {isMatched ? (
           <span
@@ -97,7 +100,7 @@ export default function FloatingRadarLauncher({
               ? 'text-xs text-success dark:text-success-dark'
               : isSearching
                 ? 'text-xs text-match-ink tabular-nums'
-                : 'text-[13px] text-match-ink'
+                : 'text-[13px] text-match-ink overflow-hidden max-w-0 opacity-0 translate-x-2 pl-0 pr-0 group-hover:max-w-[200px] group-hover:opacity-100 group-hover:translate-x-0 group-hover:pl-2.5 group-hover:pr-2 group-focus-visible:max-w-[200px] group-focus-visible:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:pl-2.5 group-focus-visible:pr-2 transition-all duration-200 ease-out motion-reduce:transition-none'
           }`}
         >
           {isMatched

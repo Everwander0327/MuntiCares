@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, Check, WarningCircle } from '@phosphor-icons/react';
+import {
+  ArrowLeft,
+  CaretRight,
+  Check,
+  Clock,
+  Heart,
+  Info,
+  MapPin,
+  ShieldCheck,
+  WarningCircle,
+  X,
+} from '@phosphor-icons/react';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -32,7 +43,6 @@ import {
 } from '../services/matchingService';
 import { usePatientMatch } from '../contexts/PatientMatchContext';
 import { useMatchRequestWatcher } from '../hooks/useMatchRequestWatcher';
-import { formatMatchWhen } from '../lib/matchFormatting';
 import PatientMatchWaitingView from './PatientMatchWaitingView';
 
 const WORKING_HOURS_START = WORKING_HOURS.START;
@@ -73,6 +83,17 @@ function generateSlotCandidates(dateKey, durationMinutes) {
   return slots;
 }
 
+function formatShortTime24(timeStr) {
+  if (!timeStr) return '';
+  const [hStr, mStr] = String(timeStr).split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return timeStr;
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  const suffix = h < 12 ? 'AM' : 'PM';
+  return `${hour12}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
 export default function AutoMatchModal({
   isOpen,
   onClose,
@@ -93,13 +114,13 @@ export default function AutoMatchModal({
   const prefersReducedMotion = Boolean(osReducedMotion || theme?.reducedMotion);
   const locale = isTagalog ? 'fil-PH' : 'en-US';
 
-  const [step, setStep] = useState(1); // 1: Care & time, 2: Location & consent
+  // Express sheet navigation: 'main' | 'care' | 'when' | 'location'
+  const [subView, setSubView] = useState('main');
   const [mode, setMode] = useState('now'); // 'now' | 'later'
   const [slotPeriod, setSlotPeriod] = useState('morning'); // 'morning' | 'afternoon'
   const [services, setServices] = useState([]);
   const [loadingServices, setLoadingServices] = useState(false);
   const [servicesError, setServicesError] = useState(false);
-  const [showAllServices, setShowAllServices] = useState(false);
 
   const [selectedService, setSelectedService] = useState('');
   const [selectedDate, setSelectedDate] = useState(() =>
@@ -107,11 +128,9 @@ export default function AutoMatchModal({
   );
   const [selectedTime, setSelectedTime] = useState('');
   const [showCustomDatePicker, setShowCustomDatePicker] = useState(false);
-  const [showNotesInput, setShowNotesInput] = useState(false);
   const [notes, setNotes] = useState('');
   const [consent, setConsent] = useState(false);
   const [dateError, setDateError] = useState('');
-  const [attemptedStep1, setAttemptedStep1] = useState(false);
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
   const [consentTouched, setConsentTouched] = useState(false);
 
@@ -121,13 +140,10 @@ export default function AutoMatchModal({
 
   const asideRef = useRef(null);
   const headingRef = useRef(null);
-  const stepRegionRef = useRef(null);
   const scrollBodyRef = useRef(null);
-  const serviceSectionRef = useRef(null);
-  const dateSectionRef = useRef(null);
-  const timeSectionRef = useRef(null);
-  const locationCardRef = useRef(null);
-  const pinLocationBtnRef = useRef(null);
+  const careRowRef = useRef(null);
+  const whenRowRef = useRef(null);
+  const locationRowRef = useRef(null);
   const consentInputRef = useRef(null);
   const consentErrorId = useId();
   const consentScopeId = useId();
@@ -205,11 +221,10 @@ export default function AutoMatchModal({
 
   const visibleSlots =
     mode === 'now'
-      ? availableSlots.slice(0, 4)
+      ? availableSlots.slice(0, 3)
       : slotPeriod === 'morning'
         ? morningSlots
         : afternoonSlots;
-  const visibleServices = showAllServices ? services : services.slice(0, 4);
 
   // Keep AM/PM period aligned with open slots when date or duration changes
   useEffect(() => {
@@ -233,20 +248,20 @@ export default function AutoMatchModal({
     }
   }, [isOpen, availableSlots.length, dateOptions, durationMinutes, selectedDate]);
 
-  // Reset step, validation banners, and restore any preserved draft on open
+  // Reset validation state and restore preserved draft on open
   useEffect(() => {
     if (!isOpen) return;
-    setStep(1);
-    setAttemptedStep1(false);
     setAttemptedSubmit(false);
     setDateError('');
     const draft = initialDraftRef.current;
     if (draft) {
-      setMode(draft.preferredMode === 'later' ? 'later' : 'now');
+      const preferLater = draft.preferredMode === 'later';
+      setMode(preferLater ? 'later' : 'now');
+      setSubView(preferLater ? 'when' : 'main');
       if (draft.service) setSelectedService(draft.service);
-      const draftNotes = draft.notes || '';
-      setNotes(draftNotes);
-      setShowNotesInput(Boolean(draftNotes));
+      setNotes(draft.notes || '');
+    } else {
+      setSubView('main');
     }
   }, [isOpen, initialDraft]);
 
@@ -363,20 +378,29 @@ export default function AutoMatchModal({
     if (formVisible && isDesktop) {
       headingRef.current?.focus();
     }
-  }, [formVisible, isDesktop]);
+  }, [formVisible, isDesktop, subView]);
+
+  const navigateSubView = useCallback((nextView) => {
+    setSubView(nextView);
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
+  }, []);
 
   useEffect(() => {
     if (!formVisible || !isDesktop) return undefined;
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && !submitting && !cancelling) {
-        onClose?.();
+      if (event.key !== 'Escape' || submitting || cancelling) return;
+      if (subView !== 'main') {
+        navigateSubView('main');
+        return;
       }
+      onClose?.();
     };
     const handlePointerDownOutside = (event) => {
       if (submitting || cancelling) return;
       const target = event.target;
       if (!target || asideRef.current?.contains(target)) return;
-      // Keep open when interacting with nested modals/popovers (e.g. VisitDestinationModal)
       if (target.closest?.('[role="dialog"], [data-radix-portal]')) {
         return;
       }
@@ -388,7 +412,7 @@ export default function AutoMatchModal({
       window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('pointerdown', handlePointerDownOutside);
     };
-  }, [formVisible, isDesktop, submitting, cancelling, onClose]);
+  }, [formVisible, isDesktop, submitting, cancelling, subView, navigateSubView, onClose]);
 
   const { drawerMotionProps, dragHandleProps } = useBottomDrawerDrag({
     onClose,
@@ -416,9 +440,9 @@ export default function AutoMatchModal({
   };
 
   const focusAndReveal = useCallback(
-    (targetEl, scrollEl = targetEl) => {
-      if (scrollEl && typeof scrollEl.scrollIntoView === 'function') {
-        scrollEl.scrollIntoView({
+    (targetEl) => {
+      if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+        targetEl.scrollIntoView({
           behavior: prefersReducedMotion ? 'auto' : 'smooth',
           block: 'center',
         });
@@ -430,70 +454,31 @@ export default function AutoMatchModal({
     [prefersReducedMotion]
   );
 
-  const validateStep1 = useCallback(() => {
-    setAttemptedStep1(true);
-    if (!selectedService) {
-      const firstServiceBtn = serviceSectionRef.current?.querySelector('button[role="radio"]');
-      focusAndReveal(firstServiceBtn || serviceSectionRef.current, serviceSectionRef.current);
-      return false;
-    }
-    if (!selectedDate || isSundayDate(selectedDate) || dateError) {
-      if (selectedDate && isSundayDate(selectedDate) && !dateError) {
-        setDateError(t('patient.providers.closedOnSundaysError'));
-      }
-      const dateFocusTarget =
-        dateSectionRef.current?.querySelector('input, button[role="option"], button') ||
-        dateSectionRef.current;
-      focusAndReveal(dateFocusTarget, dateSectionRef.current);
-      return false;
-    }
-    if (!selectedTime) {
-      const firstSlotBtn = timeSectionRef.current?.querySelector('button');
-      focusAndReveal(firstSlotBtn || timeSectionRef.current, timeSectionRef.current);
-      return false;
-    }
-    return true;
-  }, [selectedService, selectedDate, selectedTime, dateError, focusAndReveal, t]);
-
-  const handleContinueToStep2 = useCallback(() => {
-    if (!validateStep1()) return;
-    setStep(2);
-    if (scrollBodyRef.current) {
-      scrollBodyRef.current.scrollTop = 0;
-    }
-    window.requestAnimationFrame?.(() => {
-      stepRegionRef.current?.focus();
-    });
-  }, [validateStep1]);
-
-  const handleBackToStep1 = useCallback(() => {
-    setStep(1);
-    if (scrollBodyRef.current) {
-      scrollBodyRef.current.scrollTop = 0;
-    }
-    window.requestAnimationFrame?.(() => {
-      stepRegionRef.current?.focus();
-    });
-  }, []);
-
   const handleSubmit = async (e) => {
     e?.preventDefault?.();
 
-    if (step === 1) {
-      handleContinueToStep2();
+    if (subView !== 'main') {
+      navigateSubView('main');
       return;
     }
 
     setAttemptedSubmit(true);
     setConsentTouched(true);
 
-    if (!selectedService || !selectedDate || !selectedTime || isSundayDate(selectedDate) || dateError) {
-      setStep(1);
+    if (!selectedService) {
+      focusAndReveal(careRowRef.current);
+      return;
+    }
+    if (!selectedDate || isSundayDate(selectedDate) || dateError || !selectedTime) {
+      if (selectedDate && isSundayDate(selectedDate) && !dateError) {
+        setDateError(t('patient.providers.closedOnSundaysError'));
+      }
+      focusAndReveal(whenRowRef.current);
       return;
     }
     if (!destinationConfirmed) {
       toast.error(t('patient.providers.pinBeforeBookingError'));
-      focusAndReveal(pinLocationBtnRef.current, locationCardRef.current);
+      focusAndReveal(locationRowRef.current);
       return;
     }
     if (!consent) {
@@ -607,7 +592,7 @@ export default function AutoMatchModal({
           setActiveMatch(null);
           resetMatchedProvider();
           setMode('later');
-          setStep(1);
+          setSubView('when');
         }}
       />
     );
@@ -616,540 +601,314 @@ export default function AutoMatchModal({
   if (!formVisible) return null;
 
   const activeDateOption = dateOptions.find((d) => d.key === selectedDate);
-  const dateHeadingSuffix =
+  const shortDateLabel =
     activeDateOption?.label ||
     (activeDateOption?.dayName && activeDateOption?.dateNum
-      ? `${activeDateOption.dayName}, ${activeDateOption.dateNum}`
+      ? `${activeDateOption.dayName} ${activeDateOption.dateNum}`
       : selectedDate);
-  const displayAddress =
-    visitDestination?.address || patientHome?.address || t('patient.providers.pinLocationPlaceholder');
+  const shortTimeLabel = formatShortTime24(selectedTime);
 
-  const stepLabel =
-    step === 1
-      ? t('patient.autoMatch.stepCareTime')
-      : t('patient.autoMatch.stepLocationConsent');
+  const whenRowValue = (() => {
+    if (!selectedTime) return t('patient.autoMatch.expressSelectTimePrompt');
+    const whenJoined = `${shortDateLabel}, ${shortTimeLabel}`;
+    if (mode === 'now') {
+      return isAfterHoursToday
+        ? t('patient.autoMatch.expressNextOpeningSummary', { when: whenJoined })
+        : t('patient.autoMatch.expressSoonestSummary', { when: whenJoined });
+    }
+    return `${shortDateLabel} · ${shortTimeLabel}`;
+  })();
 
-  const recapServiceSummary = selectedService
-    ? t('patient.autoMatch.serviceWithDuration', {
-        service: translateService(selectedService),
+  const careRowValue = selectedService
+    ? `${translateService(selectedService)} · ${t('patient.autoMatch.serviceTileDuration', {
         mins: durationMinutes,
-      })
-    : '';
-  const recapWhenSummary = selectedDate && selectedTime
-    ? formatMatchWhen(
-        selectedDate,
-        selectedTime,
-        durationMinutes,
-        locale,
-        t('patient.autoMatch.timeRangeTo')
-      )
-    : dateHeadingSuffix;
+      })}`
+    : t('patient.autoMatch.expressSelectServicePrompt');
+
+  const displayAddress =
+    visitDestination?.address ||
+    patientHome?.address ||
+    t('patient.providers.pinLocationPlaceholder');
+
+  const headerTitleText =
+    subView === 'care'
+      ? t('patient.autoMatch.expressCareHeading')
+      : subView === 'when'
+        ? t('patient.autoMatch.whenStepLabel')
+        : subView === 'location'
+          ? t('patient.autoMatch.expressLocationHeading')
+          : t('patient.autoMatch.radarLauncherLabel');
+
+  const renderHeading = () =>
+    !isDesktop ? (
+      <DialogPrimitive.Title asChild>
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-display font-bold text-[17px] text-match-ink tracking-tight leading-snug mc-step-region outline-none truncate"
+        >
+          {headerTitleText}
+        </h2>
+      </DialogPrimitive.Title>
+    ) : (
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="font-display font-bold text-[17px] text-match-ink tracking-tight leading-snug mc-step-region outline-none truncate"
+      >
+        {headerTitleText}
+      </h2>
+    );
 
   const sheetBody = (
     <form onSubmit={handleSubmit} noValidate className="flex flex-col min-h-0 flex-1">
-      {/* Compact Pinned Header + Step Bar (no X button — dismiss via Escape, backdrop, swipe, or outside click) */}
-      <div className="shrink-0 px-4 pt-3 pb-2.5 border-b border-match-border space-y-2">
-        {/* Drag handle (mobile only) */}
-        {!isDesktop && (
-          <div className="flex justify-center -mt-1" {...dragHandleProps}>
-            <div className="w-9 h-1 rounded-full bg-match-muted/35" aria-hidden="true" />
-          </div>
-        )}
+      {/* Mobile swipe drag indicator */}
+      {!isDesktop && (
+        <div className="flex justify-center pt-2 pb-0.5 shrink-0" {...dragHandleProps}>
+          <div className="w-9 h-1 rounded-full bg-match-muted/35" aria-hidden="true" />
+        </div>
+      )}
 
-        <div className="flex items-baseline justify-between gap-2">
-          {!isDesktop ? (
-            <DialogPrimitive.Title asChild>
-              <h2
-                ref={headingRef}
-                tabIndex={-1}
-                className="font-display font-bold text-base text-match-ink tracking-tight leading-snug mc-step-region outline-none"
-              >
-                {t('patient.autoMatch.modalTitle')}
-              </h2>
-            </DialogPrimitive.Title>
-          ) : (
-            <h2
-              ref={headingRef}
-              tabIndex={-1}
-              className="font-display font-bold text-base text-match-ink tracking-tight leading-snug mc-step-region outline-none"
+      {/* Pinned Header */}
+      <div
+        className={`shrink-0 flex items-center justify-between gap-2 border-b border-match-border ${
+          subView === 'main' ? 'pl-[18px] pr-2.5 py-2.5' : 'pl-2 pr-3 py-2'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          {subView !== 'main' && (
+            <button
+              type="button"
+              data-testid="auto-match-subview-back"
+              onClick={() => navigateSubView('main')}
+              aria-label={t('patient.autoMatch.backToScheduleBtn')}
+              className={`w-11 h-11 rounded-2xl text-match-muted hover:text-match-ink hover:bg-match-surface flex items-center justify-center shrink-0 transition-colors cursor-pointer ${FOCUS_RING_CLASS}`}
             >
-              {t('patient.autoMatch.modalTitle')}
-            </h2>
+              <ArrowLeft className="w-[18px] h-[18px]" weight="bold" aria-hidden="true" />
+            </button>
           )}
-          <span
-            data-testid="auto-match-step-indicator"
-            className="text-[11px] font-semibold text-match-primary shrink-0 tabular-nums"
+          {renderHeading()}
+        </div>
+
+        {subView === 'main' && (
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => onClose?.()}
+            data-testid="auto-match-close"
+            aria-label={t('patient.autoMatch.closeFormAria')}
+            className={`w-11 h-11 rounded-2xl text-match-muted hover:text-match-ink hover:bg-match-surface flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50 ${FOCUS_RING_CLASS}`}
           >
-            {t('patient.autoMatch.stepCounter', { current: step, total: 2 })} · {stepLabel}
-          </span>
-        </div>
-
-        {!isDesktop && (
-          <DialogDescription className="sr-only">
-            {t('patient.autoMatch.modalSubtitle')}
-          </DialogDescription>
+            <X className="w-[18px] h-[18px]" weight="bold" aria-hidden="true" />
+          </button>
         )}
-
-        <div className="grid grid-cols-2 gap-1" aria-hidden="true">
-          <span className="h-[3px] rounded-full bg-match-primary" />
-          <span
-            className={`h-[3px] rounded-full transition-colors ${
-              step === 2 ? 'bg-match-primary' : 'bg-match-border'
-            }`}
-          />
-        </div>
       </div>
 
-      {/* Compact Scrollable Step Content */}
+      {!isDesktop && (
+        <DialogDescription className="sr-only">
+          {t('patient.autoMatch.modalSubtitle')}
+        </DialogDescription>
+      )}
+
+      {/* Scrollable Body */}
       <div
         ref={scrollBodyRef}
-        className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain"
       >
-        <div
-          ref={stepRegionRef}
-          tabIndex={-1}
-          data-testid={`auto-match-step-${step}`}
-          className="space-y-3 mc-step-region outline-none"
-        >
-          {step === 1 ? (
-            <>
-              {/* Compact Mode Segmented Control */}
-              <div
-                role="tablist"
-                aria-label={t('patient.autoMatch.whenStepLabel')}
-                className="neu-inset grid grid-cols-2 gap-1 p-1 rounded-2xl"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'now'}
-                  data-testid="auto-match-mode-now"
-                  onClick={() => handleModeSwitch('now')}
-                  className={`relative py-1.5 px-2.5 rounded-xl text-xs font-display transition-colors cursor-pointer ${
-                    mode === 'now'
-                      ? 'text-link font-extrabold'
-                      : 'text-match-muted font-semibold hover:text-match-ink'
-                  } ${FOCUS_RING_CLASS}`}
-                >
-                  {mode === 'now' && <SlidingGlassPill layoutId="automatch-mode-pill" />}
-                  <span className="relative z-10">
-                    {isAfterHoursToday
-                      ? t('patient.autoMatch.careNextOpeningTab')
-                      : t('patient.autoMatch.careNowTab')}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'later'}
-                  data-testid="auto-match-mode-later"
-                  onClick={() => handleModeSwitch('later')}
-                  className={`relative py-1.5 px-2.5 rounded-xl text-xs font-display transition-colors cursor-pointer ${
-                    mode === 'later'
-                      ? 'text-link font-extrabold'
-                      : 'text-match-muted font-semibold hover:text-match-ink'
-                  } ${FOCUS_RING_CLASS}`}
-                >
-                  {mode === 'later' && <SlidingGlassPill layoutId="automatch-mode-pill" />}
-                  <span className="relative z-10">{t('patient.autoMatch.scheduleLaterTab')}</span>
-                </button>
-              </div>
-
-              {mode === 'now' && isAfterHoursToday && (
-                <p
-                  role="status"
-                  data-testid="auto-match-after-hours-note"
-                  className="text-[11px] font-medium text-match-muted rounded-xl bg-match-surface border border-match-border px-2.5 py-1.5 leading-snug"
-                >
-                  {t('patient.autoMatch.afterHoursBanner', { date: dateHeadingSuffix })}
-                </p>
-              )}
-
-              {/* Compact Type of Care (2x2 Grid) */}
-              <div ref={serviceSectionRef} tabIndex={-1} className="space-y-1.5 mc-step-region outline-none">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-display font-bold tracking-[0.05em] uppercase text-match-muted">
-                    {t('patient.autoMatch.typeOfCareLabel')}
-                  </span>
-                  {services.length > 4 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAllServices((v) => !v)}
-                      className={`text-[11px] font-semibold text-match-primary hover:underline cursor-pointer rounded px-1 ${FOCUS_RING_CLASS}`}
-                    >
-                      {showAllServices
-                        ? t('patient.providers.sheetShowLess')
-                        : t('patient.providers.sheetShowAll', { count: services.length })}
-                    </button>
-                  )}
-                </div>
-
-                {loadingServices ? (
-                  <div className="grid grid-cols-2 gap-1.5" aria-busy="true">
-                    {[0, 1, 2, 3].map((i) => (
-                      <div key={i} className="h-[46px] rounded-xl bg-match-surface animate-pulse" />
-                    ))}
-                  </div>
-                ) : servicesError ? (
-                  <div className="rounded-xl bg-match-surface border border-match-destructive/30 p-2.5 flex items-center justify-between gap-2">
-                    <span className="text-xs text-match-destructive flex items-center gap-1.5">
-                      <WarningCircle className="w-3.5 h-3.5 shrink-0" weight="fill" aria-hidden="true" />
-                      {t('patient.autoMatch.loadServicesError')}
-                    </span>
+        {subView === 'main' && (
+          <div data-testid="auto-match-express-main">
+            {/* 3 Hairline Smart-Default Summary Rows */}
+            <div className="px-[18px] divide-y divide-match-border">
+              {/* Row 1: Care */}
+              <div className="py-1">
+                {servicesError ? (
+                  <div className="py-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        aria-hidden="true"
+                        className="w-[38px] h-[38px] rounded-xl bg-danger-soft dark:bg-danger-darkSoft text-match-destructive flex items-center justify-center shrink-0"
+                      >
+                        <WarningCircle className="w-[18px] h-[18px]" weight="fill" />
+                      </span>
+                      <span className="text-xs font-semibold text-match-destructive leading-snug">
+                        {t('patient.autoMatch.loadServicesError')}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={loadServices}
-                      className={`text-xs font-bold text-match-primary underline shrink-0 cursor-pointer rounded px-1 ${FOCUS_RING_CLASS}`}
+                      className={`min-h-[44px] px-2.5 rounded-xl text-xs font-bold text-match-primary hover:bg-match-surface shrink-0 cursor-pointer ${FOCUS_RING_CLASS}`}
                     >
                       {t('patient.autoMatch.retryServicesBtn')}
                     </button>
                   </div>
-                ) : services.length === 0 ? (
-                  <p className="text-xs text-match-muted rounded-xl bg-match-surface border border-match-border px-3 py-2">
-                    {t('patient.autoMatch.noServicesAvailable')}
-                  </p>
                 ) : (
-                  <div
-                    role="radiogroup"
-                    aria-label={t('patient.autoMatch.typeOfCareLabel')}
-                    data-testid="auto-match-service-grid"
-                    className="grid grid-cols-2 gap-1.5"
+                  <button
+                    ref={careRowRef}
+                    type="button"
+                    data-testid="auto-match-row-care"
+                    disabled={loadingServices || services.length === 0}
+                    onClick={() => navigateSubView('care')}
+                    className={`w-full min-h-[60px] py-2.5 flex items-center justify-between gap-3 text-left transition-opacity cursor-pointer disabled:cursor-default ${FOCUS_RING_CLASS}`}
                   >
-                    {visibleServices.map((item) => {
-                      const isSelected = selectedService === item.service;
-                      const mins = item.duration_minutes ?? getServiceDurationMinutes(item.service);
-                      const count = Number(item.provider_count) || 0;
-                      return (
-                        <button
-                          key={item.service}
-                          type="button"
-                          role="radio"
-                          aria-checked={isSelected}
-                          data-testid={`auto-match-service-${item.service}`}
-                          onClick={() => setSelectedService(item.service)}
-                          className={`text-left rounded-xl px-2.5 py-2 transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'bg-primary-soft dark:bg-primary-deep border-[1.5px] border-match-primary'
-                              : 'bg-match-surface border border-match-border hover:border-match-primary/45'
-                          } ${FOCUS_RING_CLASS}`}
-                        >
-                          <p className="font-display font-bold text-xs text-match-ink leading-tight truncate">
-                            {translateService(item.service)}
-                          </p>
-                          <p
-                            className={`text-[11px] mt-0.5 leading-tight truncate ${
-                              isSelected ? 'font-semibold text-match-primary' : 'text-match-muted'
-                            }`}
-                          >
-                            {count > 0
-                              ? t('patient.autoMatch.serviceTileDurationOnline', { mins, count })
-                              : t('patient.autoMatch.serviceTileDuration', { mins })}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <span
+                        aria-hidden="true"
+                        className="w-[38px] h-[38px] rounded-xl bg-match-surface text-match-primary flex items-center justify-center shrink-0"
+                      >
+                        <Heart className="w-[18px] h-[18px]" weight="regular" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <span className="block text-xs text-match-muted leading-tight">
+                          {t('patient.autoMatch.expressCareLabel')}
+                        </span>
+                        {loadingServices ? (
+                          <span
+                            aria-busy="true"
+                            className="mt-1.5 block h-4 w-36 rounded-md bg-match-surface animate-pulse"
+                          />
+                        ) : services.length === 0 ? (
+                          <span className="block text-xs font-medium text-match-muted mt-0.5">
+                            {t('patient.autoMatch.noServicesAvailable')}
+                          </span>
+                        ) : (
+                          <span className="block font-display font-bold text-sm text-match-ink truncate mt-0.5 tabular-nums">
+                            {careRowValue}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {!loadingServices && services.length > 0 && (
+                      <CaretRight
+                        className="w-4 h-4 text-match-muted shrink-0"
+                        weight="bold"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
                 )}
-
-                {attemptedStep1 && !selectedService && services.length > 0 && (
+                {attemptedSubmit && !selectedService && services.length > 0 && (
                   <p
                     role="alert"
                     data-testid="auto-match-service-error"
-                    className="text-xs font-semibold text-match-destructive"
+                    className="pb-2 text-xs font-semibold text-match-destructive"
                   >
                     {t('patient.autoMatch.serviceRequiredError')}
                   </p>
                 )}
               </div>
 
-              {/* Compact Date Picker Strip (only in Schedule Later mode) */}
-              {mode === 'later' && (
-                <div ref={dateSectionRef} tabIndex={-1} className="space-y-1.5 mc-step-region outline-none">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-display font-bold tracking-[0.05em] uppercase text-match-muted">
-                      {t('patient.providers.appointmentDatesAria')}
+              {/* Row 2: When */}
+              <div className="py-1">
+                <button
+                  ref={whenRowRef}
+                  type="button"
+                  data-testid="auto-match-row-when"
+                  onClick={() => navigateSubView('when')}
+                  className={`w-full min-h-[60px] py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer ${FOCUS_RING_CLASS}`}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <span
+                      aria-hidden="true"
+                      className="w-[38px] h-[38px] rounded-xl bg-match-surface text-match-primary flex items-center justify-center shrink-0"
+                    >
+                      <Clock className="w-[18px] h-[18px]" weight="regular" />
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowCustomDatePicker((v) => !v)}
-                      className={`text-[11px] font-semibold text-match-primary hover:underline cursor-pointer rounded px-1 ${FOCUS_RING_CLASS}`}
-                    >
-                      {showCustomDatePicker
-                        ? t('patient.common.cancel')
-                        : t('patient.providers.otherDateBtn')}
-                    </button>
-                  </div>
-
-                  <div
-                    role="listbox"
-                    aria-label={t('patient.providers.appointmentDatesAria')}
-                    className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                  >
-                    {dateOptions.map((opt) => {
-                      const active = selectedDate === opt.key;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          role="option"
-                          aria-selected={active}
-                          onClick={() => {
-                            setDateError('');
-                            setSelectedDate(opt.key);
-                          }}
-                          className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-match-primary text-match-on-primary'
-                              : 'bg-match-surface border border-match-border text-match-ink hover:border-match-primary/45'
-                          } ${FOCUS_RING_CLASS}`}
-                        >
-                          {opt.label || `${opt.dayName} ${opt.dateNum}`}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {showCustomDatePicker && (
-                    <input
-                      type="date"
-                      aria-label={t('patient.providers.customDateLabel')}
-                      value={selectedDate}
-                      min={toLocalDateKey()}
-                      onChange={(e) => handleCustomDateChange(e.target.value)}
-                      className="w-full rounded-xl px-3 py-1.5 text-sm sm:text-xs text-match-ink bg-match-surface border border-match-border"
-                    />
-                  )}
-
-                  {dateError && (
-                    <p role="alert" className="text-xs font-semibold text-match-destructive">
-                      {dateError}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Compact Preferred Time Slots (with Morning / Afternoon grouping in Schedule Later) */}
-              <fieldset
-                ref={timeSectionRef}
-                tabIndex={-1}
-                className="space-y-1.5 border-0 p-0 m-0 mc-step-region outline-none"
-              >
-                <legend className="block text-[11px] font-display font-bold tracking-[0.05em] uppercase text-match-muted mb-1.5">
-                  {t('patient.autoMatch.preferredTimeLabel')} · {dateHeadingSuffix}
-                </legend>
-
-                {mode === 'later' && availableSlots.length > 0 && (
-                  <div
-                    role="tablist"
-                    aria-label={t('patient.autoMatch.preferredTimeLabel')}
-                    data-testid="auto-match-slot-period-tabs"
-                    className="neu-inset grid grid-cols-2 gap-1 p-1 rounded-2xl"
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={slotPeriod === 'morning'}
-                      data-testid="auto-match-period-morning"
-                      onClick={() => setSlotPeriod('morning')}
-                      className={`relative py-1 px-2 rounded-xl text-[11px] transition-colors cursor-pointer ${
-                        slotPeriod === 'morning'
-                          ? 'text-link font-extrabold'
-                          : 'text-match-muted font-semibold hover:text-match-ink'
-                      } ${FOCUS_RING_CLASS}`}
-                    >
-                      {slotPeriod === 'morning' && <SlidingGlassPill layoutId="automatch-period-pill" />}
-                      <span className="relative z-10">
-                        {t('patient.providers.periodSlotsOpen', {
-                          period: t('patient.providers.morningPeriod'),
-                          count: morningSlots.length,
-                        })}
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-xs text-match-muted leading-tight">
+                        {t('patient.autoMatch.detailWhenLabel')}
                       </span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={slotPeriod === 'afternoon'}
-                      data-testid="auto-match-period-afternoon"
-                      onClick={() => setSlotPeriod('afternoon')}
-                      className={`relative py-1 px-2 rounded-xl text-[11px] transition-colors cursor-pointer ${
-                        slotPeriod === 'afternoon'
-                          ? 'text-link font-extrabold'
-                          : 'text-match-muted font-semibold hover:text-match-ink'
-                      } ${FOCUS_RING_CLASS}`}
-                    >
-                      {slotPeriod === 'afternoon' && <SlidingGlassPill layoutId="automatch-period-pill" />}
-                      <span className="relative z-10">
-                        {t('patient.providers.periodSlotsOpen', {
-                          period: t('patient.providers.afternoonPeriod'),
-                          count: afternoonSlots.length,
-                        })}
+                      <span className="block font-display font-bold text-sm text-match-ink truncate mt-0.5 tabular-nums">
+                        {whenRowValue}
                       </span>
-                    </button>
+                    </div>
                   </div>
-                )}
-
-                {availableSlots.length === 0 ? (
-                  <p className="text-xs text-match-muted rounded-xl bg-match-surface border border-match-border px-3 py-2">
-                    {t('patient.providers.noSlotsLeftToday')}
-                  </p>
-                ) : visibleSlots.length === 0 ? (
-                  <p className="text-xs text-match-muted rounded-xl bg-match-surface border border-match-border px-3 py-2">
-                    {t('patient.providers.noPeriodSlots', {
-                      period:
-                        slotPeriod === 'morning'
-                          ? t('patient.providers.morningPeriod')
-                          : t('patient.providers.afternoonPeriod'),
-                    })}
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {visibleSlots.map((slot) => {
-                      const isSelected = selectedTime === slot.time;
-                      return (
-                        <button
-                          key={slot.time}
-                          type="button"
-                          aria-pressed={isSelected}
-                          aria-label={slot.label}
-                          onClick={() => setSelectedTime(slot.time)}
-                          className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer tabular-nums ${
-                            isSelected
-                              ? 'bg-match-primary text-match-on-primary'
-                              : 'bg-match-surface border border-match-border text-match-ink hover:border-match-primary/45'
-                          } ${FOCUS_RING_CLASS}`}
-                        >
-                          {slot.shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {attemptedStep1 && !selectedTime && (
+                  <CaretRight
+                    className="w-4 h-4 text-match-muted shrink-0"
+                    weight="bold"
+                    aria-hidden="true"
+                  />
+                </button>
+                {attemptedSubmit && (!selectedTime || dateError) && (
                   <p
                     role="alert"
                     data-testid="auto-match-time-error"
-                    className="text-xs font-semibold text-match-destructive"
+                    className="pb-2 text-xs font-semibold text-match-destructive"
                   >
-                    {t('patient.autoMatch.timeRequiredError')}
+                    {dateError || t('patient.autoMatch.timeRequiredError')}
                   </p>
                 )}
-              </fieldset>
-            </>
-          ) : (
-            <>
-              {/* Compact Step 1 Hairline Recap Ledger */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-display font-bold tracking-[0.05em] uppercase text-match-muted">
-                    {t('patient.autoMatch.visitSummaryHeading')}
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="auto-match-edit-step1"
-                    onClick={handleBackToStep1}
-                    className={`text-[11px] font-bold text-match-primary hover:underline cursor-pointer rounded px-1 ${FOCUS_RING_CLASS}`}
-                  >
-                    {t('patient.autoMatch.editStepBtn')}
-                  </button>
-                </div>
-
-                <dl className="space-y-1 text-xs">
-                  <div className="grid grid-cols-[4.25rem_1fr] gap-2">
-                    <dt className="text-match-muted">{t('patient.autoMatch.detailServiceLabel')}</dt>
-                    <dd className="font-semibold text-match-ink min-w-0 truncate">{recapServiceSummary}</dd>
-                  </div>
-                  <div className="grid grid-cols-[4.25rem_1fr] gap-2">
-                    <dt className="text-match-muted">{t('patient.autoMatch.detailWhenLabel')}</dt>
-                    <dd className="font-semibold text-match-ink min-w-0 tabular-nums [text-wrap:pretty]">
-                      {recapWhenSummary}
-                    </dd>
-                  </div>
-                </dl>
               </div>
 
-              {/* Compact Visit Location Section */}
-              <div
-                ref={locationCardRef}
-                data-testid="auto-match-location-card"
-                className={`space-y-0.5 transition-colors ${
-                  attemptedSubmit && !destinationConfirmed
-                    ? 'rounded-xl p-2.5 bg-match-destructive/5 ring-2 ring-match-destructive/70'
-                    : ''
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`text-[11px] font-display font-bold tracking-[0.05em] uppercase ${
-                      attemptedSubmit && !destinationConfirmed
-                        ? 'text-match-destructive'
-                        : 'text-match-muted'
-                    }`}
-                  >
-                    {destinationConfirmed
-                      ? t('patient.autoMatch.locationPinnedHeading')
-                      : t('patient.autoMatch.locationUnpinnedHeading')}
-                  </span>
-                  <button
-                    ref={pinLocationBtnRef}
-                    type="button"
-                    data-testid="auto-match-change-location"
-                    onClick={() => onOpenDestinationModal?.()}
-                    className={`text-[11px] font-bold text-match-primary hover:underline shrink-0 cursor-pointer rounded px-1 ${FOCUS_RING_CLASS}`}
-                  >
-                    {destinationConfirmed
-                      ? t('patient.autoMatch.changeLocationBtn')
-                      : t('patient.providers.pinLocationBtn')}
-                  </button>
-                </div>
-                <p className="text-xs font-bold text-match-ink leading-snug truncate">
-                  {displayAddress}
-                </p>
-                <p className="text-[11px] text-match-muted leading-snug">
-                  {t('patient.autoMatch.barangayPrivacySub')}
-                </p>
+              {/* Row 3: Home Location & Optional Note */}
+              <div className="py-1" data-testid="auto-match-location-card">
+                <button
+                  ref={locationRowRef}
+                  type="button"
+                  data-testid="auto-match-row-location"
+                  onClick={() => {
+                    if (!destinationConfirmed && !notes.trim()) {
+                      onOpenDestinationModal?.();
+                    } else {
+                      navigateSubView('location');
+                    }
+                  }}
+                  className={`w-full min-h-[60px] py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer ${FOCUS_RING_CLASS}`}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <span
+                      aria-hidden="true"
+                      className={`w-[38px] h-[38px] rounded-xl flex items-center justify-center shrink-0 ${
+                        destinationConfirmed
+                          ? 'bg-success-soft dark:bg-success-darkSoft text-success dark:text-success-dark'
+                          : attemptedSubmit
+                            ? 'bg-danger-soft dark:bg-danger-darkSoft text-match-destructive'
+                            : 'bg-warning-soft dark:bg-warning-darkSoft text-warning dark:text-warning-dark'
+                      }`}
+                    >
+                      <MapPin className="w-[18px] h-[18px]" weight="regular" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <span
+                        className={`block text-xs leading-tight ${
+                          attemptedSubmit && !destinationConfirmed
+                            ? 'font-semibold text-match-destructive'
+                            : 'text-match-muted'
+                        }`}
+                      >
+                        {destinationConfirmed
+                          ? notes.trim()
+                            ? `${t('patient.autoMatch.expressHomePinned')} · ${t('patient.autoMatch.expressNoteAdded')}`
+                            : t('patient.autoMatch.expressHomePinned')
+                          : t('patient.autoMatch.expressPinRequired')}
+                      </span>
+                      <span className="block font-display font-bold text-sm text-match-ink truncate mt-0.5">
+                        {displayAddress}
+                      </span>
+                    </div>
+                  </div>
+                  <CaretRight
+                    className="w-4 h-4 text-match-muted shrink-0"
+                    weight="bold"
+                    aria-hidden="true"
+                  />
+                </button>
                 {attemptedSubmit && !destinationConfirmed && (
                   <p
                     role="alert"
                     data-testid="auto-match-location-error"
-                    className="text-xs font-semibold text-match-destructive pt-1"
+                    className="pb-2 text-xs font-semibold text-match-destructive"
                   >
                     {t('patient.providers.pinBeforeBookingError')}
                   </p>
                 )}
               </div>
+            </div>
 
-              {/* Compact Optional Caregiver Note */}
-              {showNotesInput ? (
-                <div className="space-y-1">
-                  <label
-                    htmlFor={notesInputId}
-                    className="block text-[11px] font-display font-bold tracking-[0.05em] uppercase text-match-muted"
-                  >
-                    {t('patient.autoMatch.notesInputLabel')}
-                  </label>
-                  <textarea
-                    id={notesInputId}
-                    rows={2}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder={t('patient.autoMatch.notesPlaceholder')}
-                    className="w-full rounded-xl px-3 py-2 text-sm sm:text-xs text-match-ink placeholder:text-match-muted bg-match-surface border border-match-border resize-none"
-                  />
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowNotesInput(true)}
-                  className={`text-xs font-semibold text-match-muted hover:text-match-ink cursor-pointer rounded px-0.5 ${FOCUS_RING_CLASS}`}
-                >
-                  + {t('patient.autoMatch.addNoteLabel')}
-                </button>
-              )}
-
-              {/* Compact RA 10173 Consent + 90-day scope */}
-              <div className="space-y-1">
-                <label className="flex items-start gap-2 cursor-pointer select-none">
+            {/* Inline RA 10173 Consent + 911 Non-Emergency Notice */}
+            <div className="px-[18px] pt-3 pb-3.5 border-t border-match-border space-y-2.5">
+              <div>
+                <label className="flex items-start gap-2.5 py-1 cursor-pointer select-none min-h-[44px]">
                   <span className="relative mt-0.5 shrink-0">
                     <input
                       ref={consentInputRef}
@@ -1169,79 +928,407 @@ export default function AutoMatchModal({
                     />
                     <span
                       aria-hidden="true"
-                      className={`w-4 h-4 rounded-[5px] flex items-center justify-center transition-all peer-focus-visible:outline peer-focus-visible:outline-[3px] peer-focus-visible:outline-[var(--focus-ring)] peer-focus-visible:outline-offset-2 ${
+                      className={`w-5 h-5 rounded-[6px] flex items-center justify-center transition-colors peer-focus-visible:outline peer-focus-visible:outline-[3px] peer-focus-visible:outline-[var(--focus-ring)] peer-focus-visible:outline-offset-2 ${
                         consent
                           ? 'bg-match-primary text-match-on-primary border border-match-primary'
                           : 'bg-match-surface border border-match-border'
                       }`}
                     >
-                      {consent && <Check className="w-3 h-3" weight="bold" />}
+                      {consent && <Check className="w-3.5 h-3.5" weight="bold" />}
                     </span>
                   </span>
-                  <span className="text-xs text-match-ink leading-snug">
-                    {t('patient.autoMatch.consentText')}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] text-match-ink leading-snug">
+                      {t('patient.autoMatch.consentText')}
+                    </span>
+                    <span
+                      id={consentScopeId}
+                      data-testid="auto-match-consent-scope"
+                      className="block text-xs text-match-muted leading-snug mt-1"
+                    >
+                      {t('patient.autoMatch.consentScopeNote')}
+                    </span>
                   </span>
                 </label>
-
-                <p
-                  id={consentScopeId}
-                  data-testid="auto-match-consent-scope"
-                  className="pl-6 text-[11px] text-match-muted leading-snug"
-                >
-                  {t('patient.autoMatch.consentScopeNote')}
-                </p>
 
                 {(attemptedSubmit || consentTouched) && !consent && (
                   <p
                     id={consentErrorId}
                     role="alert"
                     data-testid="auto-match-consent-error"
-                    className="pl-6 text-xs font-semibold text-match-destructive"
+                    className="pl-7 text-xs font-semibold text-match-destructive mt-1"
                   >
                     {t('patient.providers.consentRequiredError')}
                   </p>
                 )}
               </div>
-            </>
-          )}
-        </div>
+
+              <p
+                data-testid="auto-match-emergency-note"
+                className="flex items-start gap-1.5 text-xs text-match-muted leading-snug"
+              >
+                <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{t('patient.autoMatch.emergencyReminder')}</span>
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Push-In Sub-View: Care Picker */}
+        {subView === 'care' && (
+          <div data-testid="auto-match-subview-care" className="px-[18px] py-2">
+            <div
+              role="radiogroup"
+              aria-label={t('patient.autoMatch.expressCareHeading')}
+              data-testid="auto-match-service-grid"
+              className="divide-y divide-match-border"
+            >
+              {services.map((item) => {
+                const isSelected = selectedService === item.service;
+                const mins = item.duration_minutes ?? getServiceDurationMinutes(item.service);
+                const count = Number(item.provider_count) || 0;
+                return (
+                  <button
+                    key={item.service}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    data-testid={`auto-match-service-${item.service}`}
+                    onClick={() => {
+                      setSelectedService(item.service);
+                      navigateSubView('main');
+                    }}
+                    className={`w-full min-h-[54px] py-2.5 px-2.5 -mx-2.5 flex items-center justify-between gap-3 text-left rounded-xl transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-primary-soft dark:bg-primary-800'
+                        : 'hover:bg-match-surface'
+                    } ${FOCUS_RING_CLASS}`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="block font-display font-bold text-sm text-match-ink truncate">
+                        {translateService(item.service)}
+                      </span>
+                      <span className="block text-xs text-match-muted mt-0.5 tabular-nums truncate">
+                        {count > 0
+                          ? t('patient.autoMatch.serviceTileDurationOnline', { mins, count })
+                          : t('patient.autoMatch.serviceTileDuration', { mins })}
+                      </span>
+                    </div>
+                    <span
+                      aria-hidden="true"
+                      className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border-2 ${
+                        isSelected
+                          ? 'bg-match-primary border-match-primary text-match-on-primary'
+                          : 'border-match-border'
+                      }`}
+                    >
+                      {isSelected && <Check className="w-3 h-3" weight="bold" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Push-In Sub-View: When Picker (Now / Later + Dates + AM/PM + 3-Col Slots) */}
+        {subView === 'when' && (
+          <div data-testid="auto-match-subview-when" className="px-[18px] py-3.5 space-y-3.5">
+            <div
+              role="tablist"
+              aria-label={t('patient.autoMatch.whenStepLabel')}
+              className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-match-surface border border-match-border"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'now'}
+                data-testid="auto-match-mode-now"
+                onClick={() => handleModeSwitch('now')}
+                className={`relative min-h-[40px] px-2.5 rounded-xl text-xs font-display transition-colors cursor-pointer ${
+                  mode === 'now'
+                    ? 'text-link font-bold'
+                    : 'text-match-muted font-semibold hover:text-match-ink'
+                } ${FOCUS_RING_CLASS}`}
+              >
+                {mode === 'now' && <SlidingGlassPill layoutId="automatch-mode-pill" />}
+                <span className="relative z-10">
+                  {isAfterHoursToday
+                    ? t('patient.autoMatch.careNextOpeningTab')
+                    : t('patient.autoMatch.careNowTab')}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'later'}
+                data-testid="auto-match-mode-later"
+                onClick={() => handleModeSwitch('later')}
+                className={`relative min-h-[40px] px-2.5 rounded-xl text-xs font-display transition-colors cursor-pointer ${
+                  mode === 'later'
+                    ? 'text-link font-bold'
+                    : 'text-match-muted font-semibold hover:text-match-ink'
+                } ${FOCUS_RING_CLASS}`}
+              >
+                {mode === 'later' && <SlidingGlassPill layoutId="automatch-mode-pill" />}
+                <span className="relative z-10">{t('patient.autoMatch.scheduleLaterTab')}</span>
+              </button>
+            </div>
+
+            {mode === 'now' && isAfterHoursToday && (
+              <p
+                role="status"
+                data-testid="auto-match-after-hours-note"
+                className="text-xs text-match-muted rounded-xl bg-match-surface border border-match-border px-3 py-2 leading-snug"
+              >
+                {t('patient.autoMatch.afterHoursBanner', { date: shortDateLabel })}
+              </p>
+            )}
+
+            {mode === 'later' && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-match-muted">
+                    {t('patient.providers.appointmentDatesAria')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomDatePicker((v) => !v)}
+                    className={`min-h-[36px] px-2 rounded-xl text-xs font-bold text-match-primary hover:bg-match-surface cursor-pointer ${FOCUS_RING_CLASS}`}
+                  >
+                    {showCustomDatePicker
+                      ? t('patient.common.cancel')
+                      : t('patient.providers.otherDateBtn')}
+                  </button>
+                </div>
+
+                <div
+                  role="listbox"
+                  aria-label={t('patient.providers.appointmentDatesAria')}
+                  className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                >
+                  {dateOptions.map((opt) => {
+                    const active = selectedDate === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => {
+                          setDateError('');
+                          setSelectedDate(opt.key);
+                        }}
+                        className={`shrink-0 min-h-[44px] px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-match-primary text-match-on-primary'
+                            : 'bg-match-surface border border-match-border text-match-ink hover:border-match-primary/45'
+                        } ${FOCUS_RING_CLASS}`}
+                      >
+                        {opt.label || `${opt.dayName} ${opt.dateNum}`}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {showCustomDatePicker && (
+                  <input
+                    type="date"
+                    aria-label={t('patient.providers.customDateLabel')}
+                    value={selectedDate}
+                    min={toLocalDateKey()}
+                    onChange={(e) => handleCustomDateChange(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl px-3 py-2 text-sm text-match-ink bg-match-surface border border-match-border"
+                  />
+                )}
+
+                {dateError && (
+                  <p role="alert" className="text-xs font-semibold text-match-destructive">
+                    {dateError}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <fieldset className="space-y-2.5 border-0 p-0 m-0">
+              <legend className="text-xs font-semibold text-match-muted mb-2">
+                {shortDateLabel}
+              </legend>
+
+              {mode === 'later' && availableSlots.length > 0 && (
+                <div
+                  role="tablist"
+                  aria-label={t('patient.autoMatch.preferredTimeLabel')}
+                  data-testid="auto-match-slot-period-tabs"
+                  className="flex items-center gap-2"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={slotPeriod === 'morning'}
+                    data-testid="auto-match-period-morning"
+                    onClick={() => setSlotPeriod('morning')}
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                      slotPeriod === 'morning'
+                        ? 'bg-primary-soft dark:bg-primary-800 text-match-primary'
+                        : 'text-match-muted hover:text-match-ink hover:bg-match-surface'
+                    } ${FOCUS_RING_CLASS}`}
+                  >
+                    {t('patient.providers.periodSlotsOpen', {
+                      period: t('patient.providers.morningPeriod'),
+                      count: morningSlots.length,
+                    })}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={slotPeriod === 'afternoon'}
+                    data-testid="auto-match-period-afternoon"
+                    onClick={() => setSlotPeriod('afternoon')}
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                      slotPeriod === 'afternoon'
+                        ? 'bg-primary-soft dark:bg-primary-800 text-match-primary'
+                        : 'text-match-muted hover:text-match-ink hover:bg-match-surface'
+                    } ${FOCUS_RING_CLASS}`}
+                  >
+                    {t('patient.providers.periodSlotsOpen', {
+                      period: t('patient.providers.afternoonPeriod'),
+                      count: afternoonSlots.length,
+                    })}
+                  </button>
+                </div>
+              )}
+
+              {availableSlots.length === 0 ? (
+                <p className="text-xs text-match-muted rounded-xl bg-match-surface border border-match-border px-3 py-2.5">
+                  {t('patient.providers.noSlotsLeftToday')}
+                </p>
+              ) : visibleSlots.length === 0 ? (
+                <p className="text-xs text-match-muted rounded-xl bg-match-surface border border-match-border px-3 py-2.5">
+                  {t('patient.providers.noPeriodSlots', {
+                    period:
+                      slotPeriod === 'morning'
+                        ? t('patient.providers.morningPeriod')
+                        : t('patient.providers.afternoonPeriod'),
+                  })}
+                </p>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  {visibleSlots.map((slot) => {
+                    const isSelected = selectedTime === slot.time;
+                    return (
+                      <button
+                        key={slot.time}
+                        type="button"
+                        aria-pressed={isSelected}
+                        aria-label={slot.label}
+                        onClick={() => setSelectedTime(slot.time)}
+                        className={`min-h-[44px] px-2 rounded-xl text-[13px] font-bold transition-colors cursor-pointer tabular-nums ${
+                          isSelected
+                            ? 'bg-match-primary text-match-on-primary'
+                            : 'bg-match-surface border border-match-border text-match-ink hover:border-match-primary/45'
+                        } ${FOCUS_RING_CLASS}`}
+                      >
+                        {slot.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </fieldset>
+          </div>
+        )}
+
+        {/* Push-In Sub-View: Location Pin & Optional Caregiver Note */}
+        {subView === 'location' && (
+          <div data-testid="auto-match-subview-location" className="px-[18px] py-3.5 space-y-4">
+            <div className="space-y-2.5 pb-3.5 border-b border-match-border">
+              <div className="flex items-start gap-2.5">
+                <span
+                  aria-hidden="true"
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    destinationConfirmed
+                      ? 'bg-success-soft dark:bg-success-darkSoft text-success dark:text-success-dark'
+                      : 'bg-warning-soft dark:bg-warning-darkSoft text-warning dark:text-warning-dark'
+                  }`}
+                >
+                  <MapPin className="w-[18px] h-[18px]" weight="fill" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-match-muted">
+                    {destinationConfirmed
+                      ? t('patient.autoMatch.expressHomePinned')
+                      : t('patient.autoMatch.expressPinRequired')}
+                  </p>
+                  <p className="font-display font-bold text-sm text-match-ink leading-snug mt-0.5">
+                    {displayAddress}
+                  </p>
+                </div>
+              </div>
+
+              <p className="flex items-start gap-1.5 text-xs text-match-muted leading-snug">
+                <ShieldCheck
+                  className="w-4 h-4 text-success dark:text-success-dark shrink-0 mt-0.5"
+                  weight="fill"
+                  aria-hidden="true"
+                />
+                <span>{t('patient.autoMatch.barangayPrivacySub')}</span>
+              </p>
+
+              <button
+                type="button"
+                data-testid="auto-match-change-location"
+                onClick={() => onOpenDestinationModal?.()}
+                className={`w-full min-h-[44px] px-3.5 rounded-2xl bg-match-surface border border-match-border text-xs font-display font-bold text-match-ink hover:border-match-primary/45 transition-colors cursor-pointer ${FOCUS_RING_CLASS}`}
+              >
+                {destinationConfirmed
+                  ? t('patient.autoMatch.expressChangePinBtn')
+                  : t('patient.providers.pinLocationBtn')}
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor={notesInputId}
+                className="block text-xs font-semibold text-match-muted"
+              >
+                {t('patient.autoMatch.notesInputLabel')}
+              </label>
+              <textarea
+                id={notesInputId}
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={t('patient.autoMatch.notesPlaceholder')}
+                className="w-full rounded-2xl px-3 py-2.5 text-sm text-match-ink placeholder:text-match-muted bg-match-surface border border-match-border resize-y"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Compact Sticky Bottom CTA Footer */}
-      <div className="shrink-0 px-4 pt-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-match-border bg-match-bg">
-        {step === 1 ? (
+      {/* Sticky Bottom CTA Footer */}
+      <div className="shrink-0 px-[18px] pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-match-border bg-match-bg">
+        {subView === 'main' ? (
           <button
-            type="button"
-            disabled={loadingServices || services.length === 0}
-            onClick={handleContinueToStep2}
-            data-testid="auto-match-continue"
-            className={`w-full h-10 px-4 rounded-xl font-display font-bold text-sm mc-neu-btn-primary transition-transform active:scale-[0.99] disabled:opacity-55 cursor-pointer ${FOCUS_RING_CLASS}`}
+            type="submit"
+            disabled={submitting || loadingServices || services.length === 0}
+            data-testid="auto-match-submit"
+            className={`w-full min-h-[46px] px-4 rounded-2xl font-display font-bold text-sm mc-neu-btn-primary transition-transform active:scale-[0.985] disabled:opacity-55 cursor-pointer ${FOCUS_RING_CLASS}`}
           >
-            {t('patient.autoMatch.continueBtn')}
+            {submitting
+              ? t('patient.autoMatch.submittingBtn')
+              : t('patient.autoMatch.submitBtn')}
           </button>
         ) : (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleBackToStep1}
-              data-testid="auto-match-back"
-              className={`h-10 px-3 rounded-xl bg-match-surface border border-match-border text-xs font-semibold text-match-ink hover:border-match-primary/45 inline-flex items-center justify-center gap-1 shrink-0 cursor-pointer disabled:opacity-50 ${FOCUS_RING_CLASS}`}
-            >
-              <ArrowLeft className="w-3.5 h-3.5 shrink-0" weight="bold" aria-hidden="true" />
-              <span>{t('patient.autoMatch.backToScheduleBtn')}</span>
-            </button>
-            <button
-              type="submit"
-              disabled={submitting || loadingServices || services.length === 0}
-              data-testid="auto-match-submit"
-              className={`flex-1 h-10 px-4 rounded-xl font-display font-bold text-sm mc-neu-btn-primary transition-transform active:scale-[0.99] disabled:opacity-55 cursor-pointer ${FOCUS_RING_CLASS}`}
-            >
-              {submitting
-                ? t('patient.autoMatch.submittingBtn')
-                : t('patient.autoMatch.submitBtn')}
-            </button>
-          </div>
+          <button
+            type="button"
+            data-testid="auto-match-subview-done"
+            onClick={() => navigateSubView('main')}
+            className={`w-full min-h-[46px] px-4 rounded-2xl font-display font-bold text-sm mc-neu-btn-primary transition-transform active:scale-[0.985] cursor-pointer ${FOCUS_RING_CLASS}`}
+          >
+            {t('patient.autoMatch.expressDoneBtn')}
+          </button>
         )}
       </div>
     </form>
@@ -1253,7 +1340,7 @@ export default function AutoMatchModal({
         ref={asideRef}
         aria-label={t('patient.autoMatch.modalTitle')}
         data-testid="auto-match-modal"
-        className="fixed bottom-5 right-5 z-overlay w-[348px] max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden rounded-[22px] mc-neu-sheet"
+        className="fixed bottom-5 right-5 z-overlay w-[356px] max-h-[calc(100dvh-2.5rem)] flex flex-col overflow-hidden rounded-[24px] mc-neu-sheet font-sans overscroll-contain"
       >
         {sheetBody}
       </aside>
@@ -1274,7 +1361,7 @@ export default function AutoMatchModal({
           <motion.div
             data-testid="auto-match-modal"
             {...(prefersReducedMotion ? {} : drawerMotionProps)}
-            className="fixed inset-x-0 bottom-0 z-overlay mx-auto w-full max-w-[390px] max-h-[88dvh] flex flex-col overflow-hidden rounded-t-[22px] mc-neu-sheet outline-none"
+            className="fixed inset-x-0 bottom-0 z-overlay mx-auto w-full max-w-[390px] max-h-[88dvh] flex flex-col overflow-hidden rounded-t-[24px] mc-neu-sheet font-sans outline-none overscroll-contain"
           >
             {sheetBody}
           </motion.div>

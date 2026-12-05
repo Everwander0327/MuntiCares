@@ -34,6 +34,16 @@ let cachedUntil = 0;
 let pendingIce = null;
 let iceServersFallbackReason = null;
 
+export function invalidateIceServersCache() {
+  cachedUntil = 0;
+}
+
+const describeInvokeError = (err) => {
+  const status = err?.context?.status ?? err?.status ?? null;
+  const msg = err?.message || String(err);
+  return status ? `${status}: ${msg}` : msg;
+};
+
 // An Edge Function cold start can outrun a short timeout, and the STUN-only fallback that
 // follows is what a call over mobile data or a strict NAT then reports as "Connection
 // failed" — so the request gets room for a cold start and one retry before we give up the
@@ -55,7 +65,7 @@ async function requestIceServers(timeout = 15000) {
 
 export const hasTurnServer = (servers) =>
   (servers || []).some((server) =>
-    [].concat(server?.urls || []).some((url) => String(url).startsWith('turn')));
+    [].concat(server?.urls || []).some((url) => /^turns?:/i.test(String(url))));
 
 export const getIceServersFallbackReason = () => iceServersFallbackReason;
 
@@ -64,11 +74,17 @@ export async function getIceServers() {
   if (!pendingIce) {
     pendingIce = requestIceServers()
       .catch(async (err) => {
-        console.warn('[webrtc] ice-servers unavailable, retrying once:', err?.message || err);
+        const status = err?.context?.status ?? err?.status ?? null;
+        console.warn('[webrtc] ice-servers unavailable, retrying once:', describeInvokeError(err));
+        if (status === 401 && supabase?.auth?.refreshSession) {
+          // A tab that idled past JWT expiry or lost sync with GoTrue fails with 401
+          // even while PostgREST/Realtime still hold an old token. Refresh before retry.
+          await supabase.auth.refreshSession().catch(() => {});
+        }
         try {
           return await requestIceServers(6000);
         } catch (retryErr) {
-          console.warn('[webrtc] ice-servers still unavailable, falling back to STUN-only:', retryErr?.message || retryErr);
+          console.warn('[webrtc] ice-servers still unavailable, falling back to STUN-only:', describeInvokeError(retryErr));
           const turnUrl = import.meta.env.VITE_TURN_URL;
           cachedIceServers = turnUrl
             ? [...STUN_ICE_SERVERS, {
@@ -77,7 +93,7 @@ export async function getIceServers() {
               credential: import.meta.env.VITE_TURN_CREDENTIAL,
             }]
             : STUN_ICE_SERVERS;
-          iceServersFallbackReason = `${err?.message || err} / ${retryErr?.message || retryErr}`;
+          iceServersFallbackReason = `${describeInvokeError(err)} / ${describeInvokeError(retryErr)}`;
           // A cold start must not cost the rest of the session its relay, so this
           // negative cache is shorter than the old 60 s one.
           cachedUntil = Date.now() + 15000;
@@ -91,7 +107,7 @@ export async function getIceServers() {
 
 const buildRtcConfig = (servers) => {
   const iceServers = servers?.length ? servers : STUN_ICE_SERVERS;
-  console.log('[webrtc] configuring RTCPeerConnection with iceServers:', iceServers);
+  console.log('[webrtc] configuring RTCPeerConnection with servers:', iceServers.map((s) => s.urls));
   return {
     iceServers,
     iceCandidatePoolSize: 2,
@@ -176,11 +192,10 @@ const tuneSenderParameters = async (pc) => {
       if (sender.track?.kind === 'video' && typeof sender.getParameters === 'function') {
         const params = sender.getParameters();
         if (params?.encodings && params.encodings.length > 0) {
-          params.encodings[0].maxBitrate = 2500000; // 2.5 Mbps for crisp HD
+          params.encodings[0].maxBitrate = 1500000; // 1.5 Mbps: crisp 720p without saturating mobile/TURN uplinks
           params.encodings[0].networkPriority = 'high';
-          params.degradationPreference = 'maintain-resolution'; // Prevents blurriness & downscaling
+          params.degradationPreference = 'balanced';
           await sender.setParameters(params);
-          console.log('[webrtc] tuned video sender to 2.5 Mbps HD quality (maintain-resolution)');
         }
       }
     }
@@ -190,11 +205,14 @@ const tuneSenderParameters = async (pc) => {
 };
 
 /*
- * The sender carrying our video track. A sender is matched by track kind only:
- * every sender has a dtlsTransport once the connection is up, so a looser test
- * returns the audio sender and replaceTrack(videoTrack) then throws a kind mismatch.
+ * The sender carrying our video track. A sender is matched by track kind (or transceiver
+ * media kind if replaceTrack(null) cleared the track): every sender has a dtlsTransport
+ * once connected, so a looser test could match the audio sender and throw a kind mismatch.
  */
-const findVideoSender = (pc) => pc?.getSenders().find((s) => s.track?.kind === 'video') || null;
+const findVideoSender = (pc) =>
+  pc?.getSenders().find((s) => s.track?.kind === 'video')
+  || pc?.getTransceivers?.().find((t) => t.receiver?.track?.kind === 'video')?.sender
+  || null;
 
 /*
  * Which candidate pair actually carried the call: host (LAN), srflx (P2P through NAT)
@@ -290,7 +308,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
   const languageRef = useRef(language);
   languageRef.current = language;
   const [callStatus, setCallStatusState] = useState('idle'); // idle | connecting | connected | ended
-  const [callType, setCallType] = useState('video');
+  const [callType, setCallTypeState] = useState('video');
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [pcState, setPcState] = useState('new');
   const [isMuted, setIsMuted] = useState(false);
@@ -303,6 +321,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
   const topic = selfId && peerId ? `rtc_${[selfId, peerId].sort().join('_')}` : null;
 
   const statusRef = useRef('idle');
+  const callTypeRef = useRef('video');
   const roleRef = useRef(null);
   const callIdRef = useRef(null);
   const facingModeRef = useRef('user');
@@ -326,6 +345,11 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
   const setCallStatus = useCallback((next) => {
     statusRef.current = next;
     setCallStatusState(next);
+  }, []);
+
+  const setCallType = useCallback((next) => {
+    callTypeRef.current = next;
+    setCallTypeState(next);
   }, []);
 
   const setRoleBoth = useCallback((next) => {
@@ -382,7 +406,8 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
       }
     };
     attach(localVideoRef.current, localStreamRef.current, true);
-    attach(remoteVideoRef.current, remoteStreamRef.current, false);
+    // Keep remoteVideoRef muted so remoteAudioRef is the sole audio output (prevents double-audio echo).
+    attach(remoteVideoRef.current, remoteStreamRef.current, true);
     attach(remoteAudioRef.current, remoteStreamRef.current, false);
   }, []);
 
@@ -402,6 +427,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
     if (pcRef.current) {
       const pc = pcRef.current;
       pc.onicecandidate = null;
+      pc.onicecandidateerror = null;
       pc.ontrack = null;
       pc.onconnectionstatechange = null;
       pc.oniceconnectionstatechange = null;
@@ -444,6 +470,11 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
       send({ type: 'hangup', callId: callIdRef.current });
     }
     cleanup();
+    // Clear identity/role so a follow-up call while still on the Ended screen cannot
+    // auto-answer as a stale callee or ignore the peer's offer as caller glare.
+    callIdRef.current = null;
+    answeredCallIdRef.current = null;
+    setRoleBoth(null);
     if (reason) setError(reason);
     setIsMuted(false);
     setIsCameraOff(false);
@@ -451,7 +482,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
     facingModeRef.current = 'user';
     setCameraRotation(0);
     if (statusRef.current !== 'idle') setCallStatus('ended');
-  }, [cleanup, log, send, setCallStatus]);
+  }, [cleanup, log, send, setCallStatus, setRoleBoth]);
 
   /**
    * Announce a locally created renegotiation offer (camera turned on mid-call).
@@ -471,26 +502,71 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
   }, [send]);
 
   /*
-   * 'disconnected' is recoverable — a Wi-Fi handoff or a brief NAT pinhole lapse
-   * looks exactly like a real drop. Wait, then restart ICE once, then give up.
+   * Real ICE restart: restartIce() alone only sets an internal flag until a new offer
+   * is created and sent. Only the caller emits the ICE-restart offer so both sides never
+   * glare; the callee sends `ice_restart_request` to trigger it from the caller side.
    */
-  const watchDisconnected = useCallback((pc) => {
+  const triggerIceRestart = useCallback(async (pc, callId, why) => {
+    if (!pc || pcRef.current !== pc || callIdRef.current !== callId) return;
+    invalidateIceServersCache();
+    if (roleRef.current !== 'caller') {
+      log('ice_restart_requested', { why }, callId);
+      send({ type: 'ice_restart_request', callId });
+      return;
+    }
+    log('ice_restart', { why }, callId);
+    if (pc.signalingState !== 'stable') {
+      try { pc.restartIce?.(); } catch { /* ignore */ }
+      return;
+    }
+    try {
+      localCandidatesRef.current = [];
+      const offer = await pc.createOffer({ iceRestart: true });
+      if (pcRef.current !== pc || callIdRef.current !== callId) return;
+      await pc.setLocalDescription(offer);
+      if (pcRef.current !== pc || callIdRef.current !== callId) return;
+      offerPayloadRef.current = {
+        type: 'offer',
+        callId,
+        callType: callTypeRef.current,
+        iceRestart: true,
+        sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+      };
+      log('ice_restart_sent', { why }, callId);
+      send(offerPayloadRef.current);
+    } catch (err) {
+      console.warn('[webrtc] ICE restart offer failed:', err);
+      log('ice_restart_failed', { message: err?.message || String(err) }, callId);
+    }
+  }, [log, send]);
+
+  /*
+   * 'disconnected' is recoverable — a Wi-Fi handoff or a brief NAT pinhole lapse
+   * looks exactly like a real drop. Wait briefly, perform a real ICE restart once,
+   * then give up with a clear error.
+   */
+  const watchDisconnected = useCallback((pc, callId, failureReasonKey = 'errors.calls.connectionLost') => {
     if (disconnectTimerRef.current || pcRef.current !== pc) return;
+    const waitMs = iceRestartTriedRef.current ? 8000 : 5000;
     disconnectTimerRef.current = setTimeout(() => {
       disconnectTimerRef.current = null;
       if (pcRef.current !== pc) return;
-      if (pc.connectionState === 'connected' || pc.connectionState === 'completed') return;
+      const recovered =
+        pc.connectionState === 'connected' ||
+        pc.connectionState === 'completed' ||
+        (pc.connectionState !== 'failed' &&
+          (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed'));
+      if (recovered) return;
       if (!iceRestartTriedRef.current) {
         iceRestartTriedRef.current = true;
-        log('ice_restart', { why: 'disconnected_timeout' });
-        try { pc.restartIce(); } catch { /* browser without restartIce */ }
         setError(translate(languageRef.current, 'errors.calls.connectionUnstable'));
-        watchDisconnected(pc);
+        triggerIceRestart(pc, callId, 'disconnected_timeout');
+        watchDisconnected(pc, callId, failureReasonKey);
         return;
       }
-      finishCall({ notify: true, reason: translate(languageRef.current, 'errors.calls.connectionLost') });
-    }, 8000);
-  }, [finishCall, log]);
+      finishCall({ notify: true, reason: translate(languageRef.current, failureReasonKey) });
+    }, waitMs);
+  }, [finishCall, triggerIceRestart]);
 
   const createPeerConnection = useCallback((callId, iceServers) => {
     console.log('[webrtc] createPeerConnection for callId:', callId);
@@ -498,15 +574,38 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
     pcRef.current = pc;
     transportLoggedRef.current = false;
     lastPcStateKeyRef.current = '';
+    const gathered = { host: 0, srflx: 0, prflx: 0, relay: 0 };
+    const iceErrorMap = new Map();
+    let gatheringSummaryLogged = false;
+
     log('ice_config', {
       servers: iceServers?.length || 0,
       hasTurn: hasTurnServer(iceServers),
       stunFallback: getIceServersFallbackReason(),
     }, callId);
 
+    pc.onicecandidateerror = (e) => {
+      const code = Number(e?.errorCode) || 0;
+      const url = String(e?.url || '').slice(0, 80);
+      const key = `${code}|${url}`;
+      // Prioritize real TURN/STUN auth errors (e.g. 400/401/403) over 701 lookup noise.
+      if (!iceErrorMap.has(key) && (iceErrorMap.size < 6 || code !== 701)) {
+        if (iceErrorMap.size >= 6) {
+          const dropKey = [...iceErrorMap.keys()].find((k) => k.startsWith('701|'));
+          if (dropKey) iceErrorMap.delete(dropKey);
+        }
+        if (iceErrorMap.size < 6) {
+          iceErrorMap.set(key, { code, url, text: String(e?.errorText || '').slice(0, 60) });
+        }
+      }
+    };
+
     pc.onicecandidate = (e) => {
       if (e.candidate) {
-        console.log('[webrtc] onicecandidate:', e.candidate.candidate?.slice(0, 55));
+        const typ = e.candidate.type || /\btyp\s+(\w+)/.exec(e.candidate.candidate || '')?.[1];
+        if (typ && Object.prototype.hasOwnProperty.call(gathered, typ)) {
+          gathered[typ] += 1;
+        }
         const candObj = {
           candidate: e.candidate.candidate,
           sdpMid: e.candidate.sdpMid,
@@ -519,6 +618,12 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
           callId,
           candidate: candObj,
         });
+      } else if (!gatheringSummaryLogged) {
+        gatheringSummaryLogged = true;
+        log('ice_gathering_summary', {
+          ...gathered,
+          errors: Array.from(iceErrorMap.values()),
+        }, callId);
       }
     };
 
@@ -540,6 +645,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
       }
       if (e.track.kind === 'video') {
         setHasRemoteVideo(true);
+        setCallType('video');
         e.track.onended = () => setHasRemoteVideo(false);
       }
       attachMedia();
@@ -567,7 +673,8 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
           disconnectTimerRef.current = null;
         }
         iceRestartTriedRef.current = false;
-        setError(null);
+        setError((prev) =>
+          prev === translate(languageRef.current, 'errors.calls.connectionUnstable') ? null : prev);
         setCallStatus('connected');
         if (!transportLoggedRef.current) {
           transportLoggedRef.current = true;
@@ -584,24 +691,25 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
       } else if (pc.connectionState === 'closed') {
         console.log('[webrtc] peer connection closed, finishing call');
         finishCall({ notify: false });
-      } else if (pc.connectionState === 'disconnected') {
-        console.log('[webrtc] peer connection disconnected, watching for recovery');
-        watchDisconnected(pc);
       } else if (pc.connectionState === 'failed' || pc.iceConnectionState === 'failed') {
         if (!iceRestartTriedRef.current) {
           iceRestartTriedRef.current = true;
-          log('ice_restart', { why: 'connection_failed' }, callId);
-          try { pc.restartIce(); } catch { /* browser without restartIce */ }
+          setError(translate(languageRef.current, 'errors.calls.connectionUnstable'));
+          triggerIceRestart(pc, callId, 'connection_failed');
+          watchDisconnected(pc, callId, 'errors.calls.connectionFailed');
           return;
         }
         finishCall({ notify: true, reason: translate(languageRef.current, 'errors.calls.connectionFailed') });
+      } else if (pc.connectionState === 'disconnected' || pc.iceConnectionState === 'disconnected') {
+        console.log('[webrtc] peer connection disconnected, watching for recovery');
+        watchDisconnected(pc, callId, 'errors.calls.connectionLost');
       }
     };
     pc.onconnectionstatechange = onState;
     pc.oniceconnectionstatechange = onState;
 
     return pc;
-  }, [attachMedia, finishCall, log, send, setCallStatus, watchDisconnected]);
+  }, [attachMedia, finishCall, log, send, setCallStatus, setCallType, triggerIceRestart, watchDisconnected]);
 
   const answerOffer = useCallback(async (msg) => {
     console.log('[webrtc] answerOffer starting for callId:', msg.callId);
@@ -614,8 +722,15 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
     setCallType(requestedType);
 
     try {
-      const pc = createPeerConnection(msg.callId, await getIceServers());
+      const iceServers = await getIceServers();
+      if (callIdRef.current !== msg.callId || statusRef.current !== 'connecting') {
+        return;
+      }
+      const pc = createPeerConnection(msg.callId, iceServers);
       await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+      if (pcRef.current !== pc || callIdRef.current !== msg.callId || statusRef.current !== 'connecting') {
+        return;
+      }
       console.log('[webrtc] callee applied remote offer');
 
       let media = null;
@@ -627,7 +742,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
         log('media_unavailable_receive_only', { message: err?.name || err?.message || String(err) }, msg.callId);
         setError(translate(languageRef.current, 'errors.calls.mediaReceiveOnly'));
       }
-      if (pcRef.current !== pc || callIdRef.current !== msg.callId) {
+      if (pcRef.current !== pc || callIdRef.current !== msg.callId || statusRef.current !== 'connecting') {
         media?.stream.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -640,7 +755,13 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
       }
 
       const answer = await pc.createAnswer();
+      if (pcRef.current !== pc || callIdRef.current !== msg.callId || statusRef.current !== 'connecting') {
+        return;
+      }
       await pc.setLocalDescription(answer);
+      if (pcRef.current !== pc || callIdRef.current !== msg.callId || statusRef.current !== 'connecting') {
+        return;
+      }
       console.log('[webrtc] callee created answer and setLocalDescription');
       await tuneSenderParameters(pc);
       await flushCandidates(msg.callId);
@@ -667,7 +788,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
       log('answer_failed', { message: err?.message || String(err) }, msg.callId);
       finishCall({ notify: true, reason: translate(languageRef.current, 'errors.calls.connectRetry') });
     }
-  }, [attachMedia, createPeerConnection, finishCall, flushCandidates, log, send]);
+  }, [attachMedia, createPeerConnection, finishCall, flushCandidates, log, send, setCallType]);
 
   // ----- Incoming signaling -----
   const handleSignal = useCallback(async (msg) => {
@@ -716,6 +837,20 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
         }
         break;
       }
+      case 'ice_restart_request': {
+        if (
+          roleRef.current === 'caller' &&
+          pcRef.current &&
+          msg.callId === callIdRef.current &&
+          !iceRestartTriedRef.current
+        ) {
+          iceRestartTriedRef.current = true;
+          setError(translate(languageRef.current, 'errors.calls.connectionUnstable'));
+          await triggerIceRestart(pcRef.current, msg.callId, 'peer_request');
+          watchDisconnected(pcRef.current, msg.callId, 'errors.calls.connectionFailed');
+        }
+        break;
+      }
       case 'offer': {
         console.log('[webrtc] RX offer, role:', roleRef.current, 'hasPc:', !!pcRef.current);
         log('offer_received', {
@@ -723,23 +858,33 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
           hasPc: !!pcRef.current,
           status: statusRef.current,
           callType: msg.callType || null,
+          iceRestart: !!msg.iceRestart,
         }, msg.callId);
-        if (pcRef.current && statusRef.current === 'connected' && msg.callId === callIdRef.current) {
+        if (
+          pcRef.current &&
+          msg.callId === callIdRef.current &&
+          (statusRef.current === 'connected' || (msg.iceRestart && statusRef.current === 'connecting'))
+        ) {
           if (pcRef.current.signalingState !== 'stable') {
-            // Both sides toggled the camera at once: applying this offer now would throw.
+            // Both sides offered at once: applying this offer now would throw.
             console.warn('[webrtc] renegotiation offer ignored, signalingState:', pcRef.current.signalingState);
             log('renegotiation_ignored', { sigState: pcRef.current.signalingState }, msg.callId);
             return;
           }
-          console.log('[webrtc] handling renegotiation offer mid-call');
+          console.log('[webrtc] handling mid-call / ICE-restart offer');
           try {
-            await pcRef.current.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-            const answer = await pcRef.current.createAnswer();
-            await pcRef.current.setLocalDescription(answer);
+            const pc = pcRef.current;
+            await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            if (pcRef.current !== pc || callIdRef.current !== msg.callId) return;
+            if (msg.iceRestart) localCandidatesRef.current = [];
+            const answer = await pc.createAnswer();
+            if (pcRef.current !== pc || callIdRef.current !== msg.callId) return;
+            await pc.setLocalDescription(answer);
+            await flushCandidates(msg.callId);
             send({
               type: 'answer',
               callId: msg.callId,
-              sdp: { type: pcRef.current.localDescription.type, sdp: pcRef.current.localDescription.sdp },
+              sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
             });
             if (msg.callType === 'video') {
               setCallType('video');
@@ -749,8 +894,8 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
           }
           return;
         }
-        if (roleRef.current === 'caller') {
-          // we are calling; ignore peer offers (glare)
+        if (roleRef.current === 'caller' && (statusRef.current === 'connecting' || statusRef.current === 'connected')) {
+          // we are actively calling; ignore peer offers (glare)
           log('offer_ignored_glare', { ourCallId: callIdRef.current, peerCallId: msg.callId }, msg.callId);
           return;
         }
@@ -758,7 +903,12 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
           log('offer_ignored_duplicate', {}, msg.callId);
           return; // duplicate re-send
         }
-        if (roleRef.current === 'callee' && !pcRef.current) {
+        if (
+          roleRef.current === 'callee' &&
+          statusRef.current === 'connecting' &&
+          !pcRef.current &&
+          (!callIdRef.current || msg.callId === callIdRef.current)
+        ) {
           await answerOffer(msg);
         } else {
           // Not accepted yet: keep it until the user accepts the ring.
@@ -850,7 +1000,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
       default:
         break;
     }
-  }, [answerOffer, finishCall, flushCandidates, log, selfId, send]);
+  }, [answerOffer, finishCall, flushCandidates, log, selfId, send, setCallType, triggerIceRestart, watchDisconnected]);
 
   const handleSignalRef = useRef(handleSignal);
   handleSignalRef.current = handleSignal;
@@ -959,10 +1109,22 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
     attachMedia();
     if (media.degraded) log('media_degraded', { requestedType: type, gotType: media.type }, callId);
 
-    const pc = createPeerConnection(callId, await iceServersPromise);
+    const iceServers = await iceServersPromise;
+    if (callIdRef.current !== callId || statusRef.current !== 'connecting') {
+      log('caller_abandoned_after_ice', {}, callId);
+      return null;
+    }
+
+    const pc = createPeerConnection(callId, iceServers);
     media.stream.getTracks().forEach((track) => pc.addTrack(track, media.stream));
     const offer = await pc.createOffer();
+    if (pcRef.current !== pc || callIdRef.current !== callId || statusRef.current !== 'connecting') {
+      return null;
+    }
     await pc.setLocalDescription(offer);
+    if (pcRef.current !== pc || callIdRef.current !== callId || statusRef.current !== 'connecting') {
+      return null;
+    }
     console.log('[webrtc] caller offer created and setLocalDescription');
     await tuneSenderParameters(pc);
 
@@ -975,7 +1137,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
     log('offer_sent', { callType: media.type }, callId);
     send(offerPayloadRef.current);
     return { type: media.type, degraded: !!media.degraded };
-  }, [attachMedia, cleanup, createPeerConnection, log, send, setCallStatus, setRoleBoth]);
+  }, [attachMedia, cleanup, createPeerConnection, log, send, setCallStatus, setCallType, setRoleBoth]);
 
   const joinCall = useCallback(async (type = 'video', expectedCallId) => {
     console.log('[webrtc] joinCall called with type:', type, 'role:', roleRef.current, 'expectedCallId:', expectedCallId);
@@ -985,6 +1147,8 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
     // Keep the candidates already buffered for the call being entered, whether they were
     // tagged with the pending offer or with the ringing record this join was asked to enter.
     cleanup(expectedCallId || pendingCallId);
+    // Reset answeredCallIdRef so an explicit join always accepts the caller's offer.
+    answeredCallIdRef.current = null;
     // The caller dials with the database row id as its callId, so adopting the ringing
     // record's id here makes every later signal match and gives the trace something to
     // hang the callee's events on before the offer shows up.
@@ -999,7 +1163,8 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
     getIceServers(); // warm the cache so answerOffer does not stall on the first fetch
 
     const pending = pendingOfferRef.current;
-    if (pending && Date.now() - pending.receivedAt < 60000 && pending.callId !== answeredCallIdRef.current) {
+    const pendingMatches = !expectedCallId || !pending?.callId || pending.callId === expectedCallId;
+    if (pending && pendingMatches && Date.now() - pending.receivedAt < 60000 && pending.callId !== answeredCallIdRef.current) {
       console.log('[webrtc] callee answering pending offer immediately on join');
       await answerOffer(pending);
     } else {
@@ -1008,7 +1173,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
       log('ready_sent', { why: 'join' });
       send({ type: 'ready' });
     }
-  }, [answerOffer, cleanup, log, send, setCallStatus, setRoleBoth]);
+  }, [answerOffer, cleanup, log, send, setCallStatus, setCallType, setRoleBoth]);
 
   const endCall = useCallback((notify = true) => {
     finishCall({ notify });
@@ -1017,6 +1182,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
   const resetCall = useCallback(() => {
     cleanup();
     callIdRef.current = null;
+    answeredCallIdRef.current = null;
     setRoleBoth(null);
     setError(null);
     setFacingMode('user');
@@ -1092,7 +1258,7 @@ export default function useWebRTCCall({ selfId, peerId, language = 'en' }) {
     } catch (err) {
       console.error('[webrtc] failed to turn camera on', err);
     }
-  }, [attachMedia, isCameraOff, send, sendRenegotiationOffer]);
+  }, [attachMedia, isCameraOff, send, sendRenegotiationOffer, setCallType]);
 
   const rotateCamera = useCallback(() => {
     setCameraRotation((prev) => (prev + 90) % 360);

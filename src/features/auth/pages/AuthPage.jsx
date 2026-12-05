@@ -36,6 +36,7 @@ function resolveAuthDestination(userRole, redirectTarget) {
 const loginSchema = z.object({
   email: z.string().email('Enter a valid email address'),
   password: z.string().min(6, 'At least 6 characters').max(16, 'Maximum 16 characters'),
+  remember: z.boolean().optional(),
 });
 
 const registerSchema = z.object({
@@ -192,7 +193,7 @@ const AuthPage = () => {
     setLoading(true);
     isSubmittingLoginRef.current = true;
     try {
-      const res = await login({ email: data.email, password: data.password });
+      const res = await login({ email: data.email, password: data.password, remember: data.remember ?? true });
       if (res?.requiresPasswordSet) {
         isSubmittingLoginRef.current = false;
         setPendingSetPassword(res.email);
@@ -498,12 +499,12 @@ const AuthPage = () => {
 
 
   return (
-    <div ref={pageRef} className="min-h-[calc(100dvh-4rem)] sm:min-h-[calc(100dvh-4.5rem)] w-full flex flex-col justify-center">
+    <div ref={pageRef} className="min-h-[100dvh] w-full flex flex-col justify-center">
       {/* 50/50 Desktop Split-Screen Architecture */}
-      <div className="w-full flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100dvh-4rem)] sm:min-h-[calc(100dvh-4.5rem)]">
+      <div className="w-full flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-[100dvh]">
         
         {/* Left Column: Landing Page Hero Section Content (Theme-Aware, Vertically Centered, Desktop Only) */}
-        <div className="hidden lg:flex lg:col-span-6 relative overflow-hidden bg-secondary text-slate-900 dark:bg-slate-950 dark:text-white p-8 sm:p-12 lg:p-16 flex-col justify-center border-b lg:border-b-0 lg:border-r border-slate-200/80 dark:border-slate-800 transition-colors duration-200">
+        <div className="hidden lg:flex lg:col-span-6 relative overflow-hidden bg-secondary text-slate-900 dark:bg-slate-950 dark:text-white px-8 pb-8 sm:px-12 sm:pb-12 lg:px-16 lg:pb-16 pt-[calc(6rem+env(safe-area-inset-top,0px))] flex-col justify-center border-b lg:border-b-0 lg:border-r border-slate-200/80 dark:border-slate-800 transition-colors duration-200">
           {/* Cinematic backdrop with theme-aware wash (Exact Hero Section Background) */}
           <div className="absolute inset-0 z-0 pointer-events-none" aria-hidden="true">
             <div ref={bgRef} className="h-full w-full">
@@ -539,7 +540,7 @@ const AuthPage = () => {
         </div>
 
         {/* Right Column: Clean Authentication Form */}
-        <div className="col-span-1 lg:col-span-6 bg-secondary dark:bg-slate-950 flex items-center justify-center p-4 py-6 sm:p-8 lg:p-12">
+        <div className="col-span-1 lg:col-span-6 bg-secondary dark:bg-slate-950 flex items-center justify-center px-4 pb-6 pt-[calc(5.25rem+env(safe-area-inset-top,0px))] sm:px-8 sm:pb-8 sm:pt-[calc(6rem+env(safe-area-inset-top,0px))] lg:px-12 lg:pb-12">
           <div className="w-full max-w-md mx-auto space-y-4 sm:space-y-5">
             
             {showSetup ? <AccountSetup embedded key={signupEmail || user?.id} signupEmail={signupEmail || undefined} onVerified={() => setSignupEmail(null)} onBack={() => setSignupEmail(null)} /> : <>

@@ -4,7 +4,7 @@ import { ArrowUpRight } from '@phosphor-icons/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import useBodyScrollLock from '@/hooks/useBodyScrollLock';
-import { BrandLogo } from '@/shared/ui';
+import { BrandLogo, LiquidGlassSurface } from '@/shared/ui';
 
 const Navbar = () => {
   const location = useLocation();
@@ -33,12 +33,12 @@ const Navbar = () => {
 
   return (
     <>
-      {/* Full-Width Edge-to-Edge Fixed Header (Always follows smoothly as you scroll) */}
-      <header className="fixed top-0 left-0 right-0 z-chrome w-full border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-slate-950/85 backdrop-blur-md transition-colors duration-200 pt-[env(safe-area-inset-top,0px)]">
-        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-[4.5rem] flex items-center justify-between">
-          
+      {/* Floating Liquid Glass Header */}
+      <header className="fixed top-0 left-0 right-0 z-chrome w-full px-3 sm:px-6 pt-[calc(0.625rem+env(safe-area-inset-top,0px))] pointer-events-none">
+        <div className="pointer-events-auto relative max-w-6xl mx-auto px-3.5 sm:px-5 h-14 sm:h-[3.875rem] rounded-2xl sm:rounded-[1.375rem] flex items-center justify-between transition-colors duration-200">
+          <LiquidGlassSurface variant="topbar" />
           {/* MuntiCares Brand Mark */}
-          <Link to="/" className="flex items-center gap-2.5 group shrink-0" aria-label="MuntiCares home">
+          <Link to="/" className="relative z-10 flex items-center gap-2.5 group shrink-0" aria-label="MuntiCares home">
             <motion.div
               className="flex items-center justify-center w-9 h-9"
               whileHover={{ scale: 1.05 }}
@@ -54,7 +54,7 @@ const Navbar = () => {
           {/* Conditional Navigation & Actions */}
           {isAuthPage ? (
             /* Auth Pages State (/login, /register): Clean Minimal Header */
-            <div className="flex items-center gap-3 sm:gap-4">
+            <div className="relative z-10 flex items-center gap-3 sm:gap-4">
               <Link
                 to="/"
                 className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-link dark:hover:text-primary-400 transition-colors px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900"
@@ -66,7 +66,7 @@ const Navbar = () => {
             /* Landing & Public Pages: Full Navigation Links & Actions */
             <>
               {/* Desktop Nav Links */}
-              <nav className="hidden md:flex items-center gap-8 text-sm font-semibold">
+              <nav className="relative z-10 hidden md:flex items-center gap-8 text-sm font-semibold">
                 <Link
                   to="/"
                   className={`transition-colors duration-150 ${
@@ -97,7 +97,7 @@ const Navbar = () => {
               </nav>
 
               {/* Desktop Actions */}
-              <div className="hidden md:flex items-center gap-3">
+              <div className="relative z-10 hidden md:flex items-center gap-3">
                 {user ? (
                   <Link
                     to={`/${user.role}/dashboard`}
@@ -125,11 +125,13 @@ const Navbar = () => {
               </div>
 
               {/* Mobile Hamburger Button */}
-              <div className="md:hidden flex items-center gap-2">
+              <div className="relative z-10 md:hidden flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setIsMenuOpen((v) => !v)}
-                  className="relative w-10 h-10 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/80 flex items-center justify-center text-slate-800 dark:text-slate-100 hover:text-link cursor-pointer active:scale-95 transition-all"
+                  className={`mc-liquid-glass-btn relative w-10 h-10 rounded-xl flex items-center justify-center text-slate-800 dark:text-slate-100 hover:text-link cursor-pointer active:scale-95 ${
+                    isMenuOpen ? 'mc-liquid-glass-btn--active text-link' : ''
+                  }`}
                   aria-label={isMenuOpen ? 'Close menu' : 'Open menu'}
                   aria-expanded={isMenuOpen}
                 >
@@ -146,24 +148,21 @@ const Navbar = () => {
         </div>
       </header>
 
-      {/* In-flow spacer so page content is never hidden under the fixed header */}
-      <div className="h-[calc(3.5rem+env(safe-area-inset-top,0px))] sm:h-[calc(4.5rem+env(safe-area-inset-top,0px))] w-full shrink-0" aria-hidden="true" />
-
-      {/* Fullscreen Mobile Drawer (Under Sticky Header) */}
+      {/* Compact Mobile Dropdown (Under Floating Header) */}
       <AnimatePresence>
         {isMenuOpen && !isAuthPage && (
           <motion.div
-            className="fixed inset-x-0 top-[calc(3.5rem+env(safe-area-inset-top,0px))] sm:top-[calc(4.5rem+env(safe-area-inset-top,0px))] bottom-0 z-30 md:hidden bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800 transform-gpu overflow-y-auto"
+            className="mc-liquid-glass-popover fixed inset-x-3 sm:inset-x-6 top-[calc(4.625rem+env(safe-area-inset-top,0px))] sm:top-[calc(5rem+env(safe-area-inset-top,0px))] max-h-[calc(100dvh-5.375rem-env(safe-area-inset-top,0px))] sm:max-h-[calc(100dvh-5.75rem-env(safe-area-inset-top,0px))] rounded-2xl z-30 md:hidden transform-gpu overflow-y-auto"
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
           >
-            <div className="flex flex-col gap-2 px-6 py-6">
+            <div className="flex flex-col gap-1 px-4 py-3.5">
               <Link
                 to="/"
                 onClick={() => setIsMenuOpen(false)}
-                className={`w-full py-3 px-4 rounded-xl font-display text-base font-bold transition-all ${
+                className={`w-full py-2.5 px-3.5 rounded-xl font-display text-base font-bold transition-all ${
                   isActive('/')
                     ? 'bg-primary/10 text-link font-black'
                     : 'text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900'
@@ -174,7 +173,7 @@ const Navbar = () => {
               <Link
                 to="/patient/providers"
                 onClick={() => setIsMenuOpen(false)}
-                className={`w-full py-3 px-4 rounded-xl font-display text-base font-bold transition-all ${
+                className={`w-full py-2.5 px-3.5 rounded-xl font-display text-base font-bold transition-all ${
                   isActive('/patient/providers')
                     ? 'bg-primary/10 text-link font-black'
                     : 'text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900'
@@ -185,38 +184,38 @@ const Navbar = () => {
               <button
                 type="button"
                 onClick={scrollToFooter}
-                className="w-full py-3 px-4 rounded-xl font-display text-base font-bold text-left text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 transition-all cursor-pointer"
+                className="w-full py-2.5 px-3.5 rounded-xl font-display text-base font-bold text-left text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 transition-all cursor-pointer"
               >
                 About
               </button>
 
-              <div className="pt-4 mt-2 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2.5">
+              <div className="pt-3 mt-1.5 border-t border-slate-200 dark:border-slate-800">
                 {user ? (
                   <Link
                     to={`/${user.role}/dashboard`}
                     onClick={() => setIsMenuOpen(false)}
-                    className="neu-btn-primary flex items-center justify-center gap-2 py-3 rounded-xl text-white font-bold text-sm shadow-md cursor-pointer"
+                    className="neu-btn-primary flex items-center justify-center gap-2 py-2.5 min-h-[2.75rem] rounded-xl text-white font-bold text-sm shadow-md cursor-pointer"
                   >
                     Dashboard
                     <ArrowUpRight weight="bold" className="w-4 h-4" />
                   </Link>
                 ) : (
-                  <>
+                  <div className="grid grid-cols-2 gap-2">
                     <Link
                       to="/login"
                       onClick={() => setIsMenuOpen(false)}
-                      className="w-full py-3 rounded-xl font-bold text-sm text-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 transition-all cursor-pointer border border-slate-200 dark:border-slate-800"
+                      className="flex items-center justify-center py-2.5 min-h-[2.75rem] rounded-xl font-bold text-sm text-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 transition-all cursor-pointer border border-slate-200 dark:border-slate-800"
                     >
                       Login
                     </Link>
                     <Link
                       to="/register"
                       onClick={() => setIsMenuOpen(false)}
-                      className="neu-btn-primary flex items-center justify-center gap-2 py-3 rounded-xl text-white font-bold text-sm shadow-md cursor-pointer"
+                      className="neu-btn-primary flex items-center justify-center gap-2 py-2.5 min-h-[2.75rem] rounded-xl text-white font-bold text-sm shadow-md cursor-pointer"
                     >
                       Get Started
                     </Link>
-                  </>
+                  </div>
                 )}
               </div>
             </div>

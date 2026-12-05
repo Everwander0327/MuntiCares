@@ -365,29 +365,26 @@ const ConversationList = ({ user, onSelect, searchTerm = '', selectedId = null }
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  {/* Squircle Avatar (Zero circular avatars or color dots) */}
-                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl overflow-hidden p-0.5 flex items-center justify-center aspect-square bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-white/10 shrink-0">
-                    <img src={conv.photoUrl} alt="" className="w-full h-full object-cover rounded-lg" />
+                  <div className="relative w-11 h-11 shrink-0">
+                    <div className="w-full h-full rounded-full overflow-hidden flex items-center justify-center bg-slate-100 dark:bg-slate-800 ring-1 ring-slate-200/80 dark:ring-white/10">
+                      <img src={conv.photoUrl} alt="" className="w-full h-full object-cover" />
+                    </div>
+                    <span
+                      className={`absolute bottom-0 right-0 w-3 h-3 rounded-full ring-2 ring-white dark:ring-slate-900 ${
+                        online ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'
+                      }`}
+                      aria-label={online ? t('chat.list.online') : t('chat.list.offline')}
+                      title={online ? t('chat.list.online') : t('chat.list.offline')}
+                    />
                   </div>
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <p className={`font-display font-extrabold text-xs sm:text-sm truncate ${
-                          hasUnread ? 'text-link' : 'text-slate-900 dark:text-white'
-                        }`}>
-                          {conv.name}
-                        </p>
-                        <span
-                          className={`px-1.5 py-0.5 rounded-md text-[0.5625rem] font-black uppercase tracking-wider shrink-0 border ${
-                            online
-                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-slate-200/70 dark:bg-slate-800/90 border-slate-300/80 dark:border-white/10 text-tertiary'
-                          }`}
-                        >
-                          {online ? t('chat.list.online') : t('chat.list.offline')}
-                        </span>
-                      </div>
+                      <p className={`font-display font-extrabold text-xs sm:text-sm truncate ${
+                        hasUnread ? 'text-link' : 'text-slate-900 dark:text-white'
+                      }`}>
+                        {conv.name}
+                      </p>
                       <span className="text-2xs text-tertiary dark:text-tertiary shrink-0 font-bold tabular-nums">
                         {formatRelativeTime(conv.lastMessage?.created_at, language)}
                       </span>

@@ -21,7 +21,7 @@ import ProviderOnlineToggle, {
   ProviderPresenceBadge,
 } from '@/features/matching/components/ProviderOnlineToggle';
 import { useProviderOnlineStatus } from '@/features/matching/hooks/useProviderOnlineStatus';
-import { SlidingGlassPill } from '@/shared/ui';
+import { SlidingGlassPill, LiquidGlassSurface } from '@/shared/ui';
 
 const ProfilePopover = ({ user, currentRole, onLogout }) => {
   const { language, setLanguage, t, translateRole } = useLanguage();
@@ -129,8 +129,8 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
   const rowClass = (active = false) =>
     `group flex items-center gap-3 w-full min-h-[2.75rem] px-3 py-2 rounded-xl text-sm font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
       active
-        ? 'bg-primary/10 dark:bg-primary/15 text-link font-bold'
-        : 'text-txt-primary dark:text-txt-darkPrimary hover:bg-primary/8 dark:hover:bg-white/5 hover:text-link dark:hover:text-link'
+        ? 'bg-primary/12 dark:bg-primary/20 text-link font-bold'
+        : 'text-txt-primary dark:text-txt-darkPrimary hover:bg-ink/[0.05] dark:hover:bg-white/[0.08] hover:text-link dark:hover:text-link'
     }`;
 
   return (
@@ -192,12 +192,14 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
             <div
               role="menu"
               aria-label={t('popover.menuAria')}
-              className="neu-flat bg-surface-shell dark:bg-surface-dark rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-2xl p-2 space-y-1.5"
+              className="relative overflow-hidden rounded-2xl p-2"
             >
+              <LiquidGlassSurface variant="popover" />
+              <div className="relative z-10 space-y-1.5">
               {/* Identity Header */}
               <div className="flex items-center gap-3 px-2.5 py-2.5">
                 <div className="relative w-10 h-10 shrink-0">
-                  <div className="w-full h-full rounded-full neu-flat-sm flex items-center justify-center text-link font-black text-sm overflow-hidden ring-1 ring-white/60 dark:ring-white/10">
+                  <div className="w-full h-full rounded-full bg-primary/10 dark:bg-white/10 flex items-center justify-center text-link font-black text-sm overflow-hidden ring-1 ring-white/75 dark:ring-white/15">
                     {user.avatar_url ? (
                       <img src={user.avatar_url} alt="" className="w-full h-full object-cover block" />
                     ) : (
@@ -208,11 +210,11 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
                     <ProviderPresenceBadge
                       online={currentOnline}
                       size="sm"
-                      className="absolute -bottom-0.5 -right-0.5 ring-2 ring-surface-shell dark:ring-surface-dark"
+                      className="absolute -bottom-0.5 -right-0.5 ring-2 ring-white/90 dark:ring-surface-dark"
                     />
                   ) : (
                     <span
-                      className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-surface-shell dark:ring-surface-dark"
+                      className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white/90 dark:ring-surface-dark"
                       aria-hidden="true"
                     />
                   )}
@@ -225,17 +227,17 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
                     {user.email || translateRole(currentRole) || user.badge}
                   </p>
                 </div>
-                <span className="px-2 py-0.5 rounded-lg text-[0.625rem] font-extrabold uppercase tracking-wider bg-primary/10 text-link shrink-0">
+                <span className="px-2 py-0.5 rounded-lg text-[0.625rem] font-extrabold uppercase tracking-wider bg-primary/12 text-link shrink-0">
                   {translateRole(currentRole) || user.badge}
                 </span>
               </div>
 
-              <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
+              <div className="border-t border-ink/[0.08] dark:border-white/[0.1] mx-1" />
 
               {currentRole === 'provider' && (
                 <>
                   <ProviderOnlineToggle variant="menu" statusState={providerOnline} />
-                  <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
+                  <div className="border-t border-ink/[0.08] dark:border-white/[0.1] mx-1" />
                 </>
               )}
 
@@ -255,7 +257,7 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
                     testIdPrefix="patient"
                     showRuleNote={false}
                   />
-                  <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
+                  <div className="border-t border-ink/[0.08] dark:border-white/[0.1] mx-1" />
                 </>
               )}
 
@@ -299,7 +301,7 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
                 )}
               </div>
 
-              <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
+              <div className="border-t border-ink/[0.08] dark:border-white/[0.1] mx-1" />
 
               {/* Quick Language Switcher */}
               <div className="flex items-center justify-between gap-2 px-3 py-1.5">
@@ -307,7 +309,7 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
                   <Globe className="w-4 h-4 shrink-0" />
                   <span>{t('popover.language')}</span>
                 </span>
-                <div className="neu-inset rounded-2xl p-1 inline-flex items-center gap-1">
+                <div className="mc-liquid-glass-track rounded-2xl p-1 inline-flex items-center gap-1">
                   {[
                     { code: 'en', label: 'EN' },
                     { code: 'tl', label: 'TL' },
@@ -333,7 +335,7 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
                 </div>
               </div>
 
-              <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
+              <div className="border-t border-ink/[0.08] dark:border-white/[0.1] mx-1" />
 
               {/* Group 2: Role Shortcuts */}
               <div className="space-y-0.5">
@@ -355,7 +357,7 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
                 })}
               </div>
 
-              <div className="border-t border-slate-200/70 dark:border-white/10 mx-1" />
+              <div className="border-t border-ink/[0.08] dark:border-white/[0.1] mx-1" />
 
               {/* Group 3: Sign Out */}
               <button
@@ -365,11 +367,12 @@ const ProfilePopover = ({ user, currentRole, onLogout }) => {
                   setOpen(false);
                   onLogout?.();
                 }}
-                className="group flex items-center gap-3 w-full min-h-[2.75rem] px-3 py-2 rounded-xl text-sm font-semibold text-txt-secondary dark:text-txt-darkSecondary hover:bg-rose-500/10 hover:text-[#BC3030] dark:hover:text-[#F4918B] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50"
+                className="group flex items-center gap-3 w-full min-h-[2.75rem] px-3 py-2 rounded-xl text-sm font-semibold text-txt-secondary dark:text-txt-darkSecondary hover:bg-rose-500/12 hover:text-[#BC3030] dark:hover:text-[#F4918B] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/50"
               >
                 <SignOut className="w-4 h-4 shrink-0" />
                 <span className="flex-1 text-left">{t('popover.signOut')}</span>
               </button>
+              </div>
             </div>
           </motion.div>
         )}
