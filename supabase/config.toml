@@ -423,3 +423,6 @@ verify_jwt = false # Handler validates the user JWT with Supabase Auth.
 
 [functions.ice-servers]
 verify_jwt = false # Handler validates the user JWT with Supabase Auth.
+
+[functions.medical-document-link]
+verify_jwt = false # Handler validates the user JWT with Supabase Auth.

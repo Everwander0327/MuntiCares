@@ -27,6 +27,7 @@ import { fetchConsentGrant } from '../lib/consent';
 import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import toast from 'react-hot-toast';
 import { EmptyState, SlidingGlassPill } from '@/shared/ui';
+import { DocumentPreviewModal, useDocumentPreview } from '@/shared/components';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 
@@ -342,15 +343,30 @@ const PatientRecordModal = ({
     });
   };
 
-  const getFileUrl = async (filePath) => {
-    try {
+  const {
+    preview: docPreview,
+    openDocument: openPreviewDocument,
+    closeDocument: closePreviewDocument,
+  } = useDocumentPreview(
+    async (filePath) => {
       const { getAuditedDocumentUrl } = await import('../lib/documentAccess');
       return await getAuditedDocumentUrl(patientId, filePath);
-    } catch (err) {
-      console.warn('Could not get signed url', err);
-      return null;
+    },
+    {
+      onError: (err) => {
+        if (err) console.warn('Could not get signed url', err);
+        return getFriendlyErrorMessage(err, {
+          lang: languageRef.current,
+          context: 'records',
+          fallbackKey: 'provider.recordModal.couldNotOpenUrl',
+        });
+      },
     }
-  };
+  );
+
+  useEffect(() => {
+    if (!isOpen) closePreviewDocument();
+  }, [isOpen, closePreviewDocument]);
 
   if (!isOpen) return null;
 
@@ -359,6 +375,7 @@ const PatientRecordModal = ({
     : 'P';
 
   return (
+    <>
     <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay asChild>
@@ -781,9 +798,13 @@ const PatientRecordModal = ({
                                           <FileText className="w-5 h-5" />
                                         </div>
                                         <div className="min-w-0">
-                                          <p className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+                                          <button
+                                            type="button"
+                                            onClick={() => openPreviewDocument(doc.file_path, doc.document_title)}
+                                            className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-link truncate block text-left w-full cursor-pointer transition-colors"
+                                          >
                                             {doc.document_title}
-                                          </p>
+                                          </button>
                                           <p className="text-xs text-tertiary mt-0.5">
                                             {formatDate(doc.uploaded_at)}
                                           </p>
@@ -792,11 +813,7 @@ const PatientRecordModal = ({
 
                                       <button
                                         type="button"
-                                        onClick={async () => {
-                                          const url = await getFileUrl(doc.file_path);
-                                          if (url) window.open(url, '_blank');
-                                          else toast.error(t('provider.recordModal.couldNotOpenUrl'));
-                                        }}
+                                        onClick={() => openPreviewDocument(doc.file_path, doc.document_title)}
                                         className="neu-btn p-2 rounded-xl text-link hover:text-primary transition-all cursor-pointer shrink-0"
                                         title={t('provider.recordModal.openDocNewTab')}
                                       >
@@ -1169,11 +1186,7 @@ const PatientRecordModal = ({
                                               {note.attachment_url && (
                                                 <button
                                                   type="button"
-                                                  onClick={async () => {
-                                                    const url = await getFileUrl(note.attachment_url);
-                                                    if (url) window.open(url, '_blank');
-                                                    else toast.error(t('provider.recordModal.attachmentLoadError'));
-                                                  }}
+                                                  onClick={() => openPreviewDocument(note.attachment_url, t('provider.recordModal.viewAttachedDoc'))}
                                                   className="neu-btn px-2.5 py-1.5 rounded-lg text-xs font-bold text-link flex items-center gap-1.5 cursor-pointer mt-1"
                                                 >
                                                   <Paperclip className="w-3 h-3" />
@@ -1200,6 +1213,9 @@ const PatientRecordModal = ({
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
+
+    <DocumentPreviewModal {...docPreview} onClose={closePreviewDocument} />
+    </>
   );
 };
 

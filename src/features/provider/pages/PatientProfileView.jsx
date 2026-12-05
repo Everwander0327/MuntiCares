@@ -31,7 +31,7 @@ import { SkeletonPage, EmptyState, SlidingGlassPill } from '@/shared/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import toast from 'react-hot-toast';
-import { FhirExportModal } from '@/shared/components';
+import { FhirExportModal, DocumentPreviewModal, useDocumentPreview } from '@/shared/components';
 import { buildIpsBundle } from '@/lib/fhir';
 import PatientRecordModal from '../components/PatientRecordModal';
 import { fetchConsentGrant } from '../lib/consent';
@@ -56,25 +56,23 @@ const PatientProfileView = () => {
   const [fhirLoading, setFhirLoading] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
 
-  const handleOpenFile = async (filePath) => {
-    try {
-      const url = await getAuditedDocumentUrl(id, filePath);
-      if (url) {
-        window.open(url, '_blank', 'noopener,noreferrer');
-      } else {
-        toast.error(t('provider.patientProfile.openDocFailed'));
-      }
-    } catch (err) {
-      console.error('Error opening file:', err);
-      toast.error(
-        getFriendlyErrorMessage(err, {
+  const {
+    preview: docPreview,
+    openDocument: handleOpenFile,
+    closeDocument: closeDocPreview,
+  } = useDocumentPreview(
+    (filePath) => getAuditedDocumentUrl(id, filePath),
+    {
+      onError: (err) => {
+        if (err) console.error('Error opening file:', err);
+        return getFriendlyErrorMessage(err, {
           lang: language,
           context: 'records',
           fallbackKey: 'provider.patientProfile.openDocFailed',
-        })
-      );
+        });
+      },
     }
-  };
+  );
 
   const fetchData = useCallback(async () => {
     if (!authUser || !id) return;
@@ -699,7 +697,7 @@ const PatientProfileView = () => {
                           {doc.file_path && (
                             <button
                               type="button"
-                              onClick={() => handleOpenFile(doc.file_path)}
+                              onClick={() => handleOpenFile(doc.file_path, doc.document_title)}
                               title={t('provider.patientProfile.openDocumentTooltip')}
                               className="neu-btn p-2 rounded-xl text-teal-600 dark:text-teal-400 hover:text-teal-700 transition-all cursor-pointer shrink-0"
                             >
@@ -798,7 +796,7 @@ const PatientProfileView = () => {
                             <div>
                               <button
                                 type="button"
-                                onClick={() => handleOpenFile(note.attachment_url)}
+                                onClick={() => handleOpenFile(note.attachment_url, t('provider.patientProfile.viewAttachment'))}
                                 className="neu-btn px-3 py-1.5 rounded-xl text-xs font-bold text-success dark:text-emerald-300 inline-flex items-center gap-1.5 cursor-pointer"
                               >
                                 <Paperclip className="w-3.5 h-3.5" />
@@ -834,6 +832,8 @@ const PatientProfileView = () => {
         patientName={patient?.full_name}
         loading={fhirLoading}
       />
+
+      <DocumentPreviewModal {...docPreview} onClose={closeDocPreview} />
     </>
   );
 };

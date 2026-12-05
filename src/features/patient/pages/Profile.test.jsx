@@ -236,13 +236,17 @@ vi.mock('framer-motion', async () => {
   };
 });
 
-vi.mock('@/shared/components', () => ({
-  ProfilePhotoUpload: ({ fullName, compact }) => (
-    <div data-testid={compact ? 'avatar-compact' : 'avatar-full'}>{fullName}</div>
-  ),
-  FhirExportModal: ({ open }) => (open ? <div data-testid="fhir-modal">FHIR Modal</div> : null),
-  FhirImportModal: ({ open }) => (open ? <div data-testid="fhir-import-modal">FHIR Import Modal</div> : null),
-}));
+vi.mock('@/shared/components', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    ProfilePhotoUpload: ({ fullName, compact }) => (
+      <div data-testid={compact ? 'avatar-compact' : 'avatar-full'}>{fullName}</div>
+    ),
+    FhirExportModal: ({ open }) => (open ? <div data-testid="fhir-modal">FHIR Modal</div> : null),
+    FhirImportModal: ({ open }) => (open ? <div data-testid="fhir-import-modal">FHIR Import Modal</div> : null),
+  };
+});
 
 vi.mock('jspdf', () => ({
   jsPDF: vi.fn(() => ({

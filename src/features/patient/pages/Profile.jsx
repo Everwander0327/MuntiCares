@@ -34,7 +34,7 @@ import { jsPDF } from 'jspdf';
 import { getSignedUrl } from '@/lib/supabaseHelpers';
 import { getFriendlyErrorMessage } from '@/lib/errorMessages';
 import { SkeletonPage, EmptyState, SlidingGlassPill } from '@/shared/ui';
-import { ProfilePhotoUpload, FhirExportModal, FhirImportModal } from '@/shared/components';
+import { ProfilePhotoUpload, FhirExportModal, FhirImportModal, DocumentPreviewModal, useDocumentPreview } from '@/shared/components';
 import { buildIpsBundle } from '@/lib/fhir';
 import ProfileAddressModal from '@/features/patient/components/ProfileAddressModal';
 import ProfileMobileAccountSheet from '@/features/patient/components/ProfileMobileAccountSheet';
@@ -66,6 +66,14 @@ const PatientProfile = () => {
   const { t, language, isTagalog, translateService } = useLanguage();
   const locale = isTagalog ? 'tl-PH' : 'en-US';
   const navigate = useNavigate();
+  const {
+    preview: docPreview,
+    openDocument: openPreviewDocument,
+    closeDocument: closePreviewDocument,
+  } = useDocumentPreview(
+    (filePath) => getSignedUrl(filePath, 3600),
+    { onError: () => t('patient.profile.openDocError') }
+  );
   
   const initialAddressRef = useRef('');
   const savedBaselineRef = useRef(null);
@@ -1612,11 +1620,7 @@ const PatientProfile = () => {
                             <div className="flex-1 min-w-0 pr-1">
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  const url = await getSignedUrl(doc.file_path, 3600);
-                                  if (url) window.open(url, '_blank');
-                                  else toast.error(t('patient.profile.openDocError'));
-                                }}
+                                onClick={() => openPreviewDocument(doc.file_path, doc.document_title)}
                                 className="font-bold text-slate-800 dark:text-slate-100 hover:text-link text-xs sm:text-sm truncate block text-left w-full cursor-pointer transition-colors"
                                 title={t('patient.profile.openDocTitle')}
                               >
@@ -1628,11 +1632,7 @@ const PatientProfile = () => {
                               className="neu-btn w-11 h-11 min-w-[2.75rem] min-h-[2.75rem] rounded-xl flex items-center justify-center text-tertiary hover:text-link transition-colors shrink-0 cursor-pointer"
                               aria-label={t('patient.profile.openDocAria', { name: doc.document_title })}
                               title={t('patient.profile.openDocTitle')}
-                              onClick={async () => {
-                                const url = await getSignedUrl(doc.file_path, 3600);
-                                if (url) window.open(url, '_blank');
-                                else toast.error(t('patient.profile.openDocError'));
-                              }}
+                              onClick={() => openPreviewDocument(doc.file_path, doc.document_title)}
                             >
                               <ArrowSquareOut className="w-4 h-4" />
                             </motion.button>
@@ -1725,11 +1725,7 @@ const PatientProfile = () => {
 
                             {note.attachment_url && (
                               <motion.button whileTap={{ scale: 0.96 }} type="button"
-                                onClick={async () => {
-                                  const url = await getSignedUrl(note.attachment_url, 3600);
-                                  if (url) window.open(url, '_blank');
-                                  else toast.error(t('patient.profile.openDocError'));
-                                }}
+                                onClick={() => openPreviewDocument(note.attachment_url, t('patient.profile.viewAttachmentBtn'))}
                                 className="neu-btn min-h-[2.75rem] px-4 py-2 rounded-xl inline-flex items-center gap-2 text-xs text-link font-bold transition-all cursor-pointer"
                               >
                                 <FileText className="w-3.5 h-3.5" />
@@ -1827,6 +1823,8 @@ const PatientProfile = () => {
         currentProfile={profile}
         onConfirmMerge={handleFhirImportMerge}
       />
+
+      <DocumentPreviewModal {...docPreview} onClose={closePreviewDocument} />
     </>
   );
 };
