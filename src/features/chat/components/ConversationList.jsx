@@ -12,6 +12,7 @@ import { usePresence } from '@/contexts/PresenceContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { formatLocalizedDate, translate } from '@/i18n';
 import { fetchRecentCalls, onCallsChanged } from '../lib/callRecords';
+import { isMessageDeletedForUser, isMessageUnsent } from '../lib/messageActions';
 import { SlidingGlassPill } from '@/shared/ui';
 
 const formatRelativeTime = (dateStr, language = 'en') => {
@@ -34,8 +35,17 @@ const stripLeadingCallMarker = (str) =>
   String(str || '').replace(/^(\u{1F4F9}|\u{1F4DE})\s*/u, '');
 
 const getLastMessagePreview = (msg, userId, callRecord, language = 'en') => {
-  if (!msg) return { text: '', isYou: false };
+  if (!msg) return { text: '', isYou: false, isUnsent: false };
   const isYou = msg.sender_id === userId;
+  if (isMessageUnsent(msg)) {
+    return {
+      text: isYou
+        ? translate(language, 'chat.list.youUnsent')
+        : translate(language, 'chat.list.unsentMessage'),
+      isYou: false,
+      isUnsent: true,
+    };
+  }
   if (msg.message_type === 'call') {
     return {
       text: callRecord?.call_type === 'audio'
@@ -142,7 +152,7 @@ const ConversationList = ({ user, onSelect, searchTerm = '', selectedId = null }
         const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
         const { data: msgData } = await supabase
           .from('messages')
-          .select('id, sender_id, receiver_id, content, created_at, message_type')
+          .select('id, sender_id, receiver_id, content, created_at, message_type, unsent_at, deleted_for')
           .or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`)
           .gte('created_at', yesterday)
           .order('created_at', { ascending: false })
@@ -151,6 +161,7 @@ const ConversationList = ({ user, onSelect, searchTerm = '', selectedId = null }
         const lastMsgMap = {};
 
         (msgData || []).forEach(msg => {
+          if (isMessageDeletedForUser(msg, user.id)) return;
           const partnerId = msg.sender_id === user.id ? msg.receiver_id : msg.sender_id;
           if (!partnerMap[partnerId]) return;
           if (!lastMsgMap[partnerId]) lastMsgMap[partnerId] = msg;
@@ -182,7 +193,7 @@ const ConversationList = ({ user, onSelect, searchTerm = '', selectedId = null }
       const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const { data } = await supabase
         .from('messages')
-        .select('id, sender_id, receiver_id, content, created_at, is_read, message_type')
+        .select('id, sender_id, receiver_id, content, created_at, is_read, message_type, unsent_at, deleted_for')
         .or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`)
         .gte('created_at', yesterday)
         .order('created_at', { ascending: false })
@@ -196,9 +207,10 @@ const ConversationList = ({ user, onSelect, searchTerm = '', selectedId = null }
       const counts = {};
       const lastMsgMap = {};
       data.forEach(msg => {
+        if (isMessageDeletedForUser(msg, user.id)) return;
         const partnerId = msg.sender_id === user.id ? msg.receiver_id : msg.sender_id;
         if (!lastMsgMap[partnerId]) lastMsgMap[partnerId] = msg;
-        if (msg.receiver_id === user.id && !msg.is_read && !readIds.has(msg.id)) {
+        if (msg.receiver_id === user.id && !msg.is_read && !isMessageUnsent(msg) && !readIds.has(msg.id)) {
           counts[msg.sender_id] = (counts[msg.sender_id] || 0) + 1;
         }
       });
@@ -220,7 +232,7 @@ const ConversationList = ({ user, onSelect, searchTerm = '', selectedId = null }
     const channel = supabase
       .channel(`conversation-list-${user.id}-${Math.random().toString(36).slice(2, 9)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `receiver_id=eq.${user.id}` }, fetchUnreadCounts)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `sender_id=eq.${user.id}` }, fetchUnreadCounts)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `sender_id=eq.${user.id}` }, fetchUnreadCounts)
       .subscribe();
 
     fetchUnreadCounts();
@@ -253,7 +265,7 @@ const ConversationList = ({ user, onSelect, searchTerm = '', selectedId = null }
     ? conversations.filter(c => {
         const q = searchTerm.toLowerCase();
         const nameMatch = c.name?.toLowerCase().includes(q);
-        const msgMatch = c.lastMessage?.content?.toLowerCase().includes(q);
+        const msgMatch = !isMessageUnsent(c.lastMessage) && c.lastMessage?.content?.toLowerCase().includes(q);
         return nameMatch || msgMatch;
       })
     : conversations;
@@ -393,7 +405,9 @@ const ConversationList = ({ user, onSelect, searchTerm = '', selectedId = null }
                     <div className="flex items-center justify-between gap-2 mt-0.5">
                       {preview.text ? (
                         <p className={`text-xs truncate ${
-                          hasUnread
+                          preview.isUnsent
+                            ? 'italic text-tertiary dark:text-tertiary font-normal'
+                            : hasUnread
                             ? 'text-slate-800 dark:text-slate-100 font-bold'
                             : 'text-tertiary dark:text-tertiary font-medium'
                         }`}>

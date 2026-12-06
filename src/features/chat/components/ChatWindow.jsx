@@ -19,12 +19,14 @@ import {
   WarningCircle,
   CameraRotate,
   ArrowClockwise,
+  ArrowCounterClockwise,
   Paperclip,
   X,
   ArrowsOut,
   Info,
   ChatText,
   MagnifyingGlass,
+  Trash,
 } from '@phosphor-icons/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useCalls } from '@/contexts/CallContext';
@@ -49,6 +51,17 @@ import {
   sendCallInvite,
 } from '../lib/callRecords';
 import { logCallEvent } from '../lib/callEvents';
+import {
+  HOLD_DURATION_MS,
+  HOLD_MOVE_CANCEL_PX,
+  isMessageUnsent,
+  canUnsendMessage,
+  canDeleteForMe,
+  getMessageAttachmentPath,
+  visibleMessagesForUser,
+  applyUnsendToMessages,
+  applyDeleteForMeToMessages,
+} from '../lib/messageActions';
 
 const addReadMsgIds = (userId, ids) => {
   if (!ids.length) return;
@@ -256,12 +269,131 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
   const [activeRequest, setActiveRequest] = useState(null);
   const [searchMessageTerm, setSearchMessageTerm] = useState('');
   const [highlightedMessageId, setHighlightedMessageId] = useState(null);
+  const [actionMessage, setActionMessage] = useState(null);
+  const [holdingMessageId, setHoldingMessageId] = useState(null);
+  const [messageActionBusy, setMessageActionBusy] = useState(null);
+  const holdTimerRef = useRef(null);
+  const holdFeedbackTimerRef = useRef(null);
+  const holdStartPosRef = useRef(null);
+  const isTouchHoldRef = useRef(false);
+  const suppressClickUntilRef = useRef(0);
+
+  const visibleMessages = useMemo(
+    () => visibleMessagesForUser(messages, currentUser?.id),
+    [messages, currentUser?.id]
+  );
 
   const searchResults = useMemo(() => {
     if (!searchMessageTerm.trim()) return [];
     const term = searchMessageTerm.toLowerCase().trim();
-    return messages.filter(m => (m.content || '').toLowerCase().includes(term));
-  }, [messages, searchMessageTerm]);
+    return visibleMessages.filter(m => !isMessageUnsent(m) && (m.content || '').toLowerCase().includes(term));
+  }, [visibleMessages, searchMessageTerm]);
+
+  const clearHoldTimers = useCallback(() => {
+    clearTimeout(holdTimerRef.current);
+    clearTimeout(holdFeedbackTimerRef.current);
+    holdTimerRef.current = null;
+    holdFeedbackTimerRef.current = null;
+    holdStartPosRef.current = null;
+    setHoldingMessageId(null);
+  }, []);
+
+  useEffect(() => () => {
+    clearTimeout(holdTimerRef.current);
+    clearTimeout(holdFeedbackTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (!actionMessage) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !messageActionBusy) setActionMessage(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [actionMessage, messageActionBusy]);
+
+  const startMessageHold = useCallback((msg, e) => {
+    if (!canDeleteForMe(msg)) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    clearHoldTimers();
+    isTouchHoldRef.current = e.pointerType !== 'mouse';
+    holdStartPosRef.current = { x: e.clientX, y: e.clientY };
+    holdFeedbackTimerRef.current = setTimeout(() => {
+      setHoldingMessageId(msg.id);
+    }, 120);
+    holdTimerRef.current = setTimeout(() => {
+      // Suppress the trailing click after a long-press so image bubbles don't open the lightbox.
+      suppressClickUntilRef.current = Date.now() + 450;
+      setHoldingMessageId(null);
+      holdStartPosRef.current = null;
+      navigator.vibrate?.(15);
+      setActionMessage(msg);
+    }, HOLD_DURATION_MS);
+  }, [clearHoldTimers]);
+
+  const handleMessagePointerMove = useCallback((e) => {
+    if (!holdStartPosRef.current) return;
+    const dx = e.clientX - holdStartPosRef.current.x;
+    const dy = e.clientY - holdStartPosRef.current.y;
+    if (Math.hypot(dx, dy) > HOLD_MOVE_CANCEL_PX) {
+      clearHoldTimers();
+    }
+  }, [clearHoldTimers]);
+
+  const handleUnsendMessage = async () => {
+    const target = actionMessage;
+    if (!target || !canUnsendMessage(target, currentUser?.id) || messageActionBusy) return;
+    const attachmentPath = getMessageAttachmentPath(target);
+    setMessageActionBusy('unsend');
+    try {
+      const { data, error } = await supabase.rpc('unsend_message', { p_message_id: target.id });
+      if (error) throw error;
+      const updated = Array.isArray(data) ? data[0] : data;
+      if (!updated) throw new Error('Message could not be unsent');
+      setMessages(prev => applyUnsendToMessages(prev, target.id, updated.unsent_at));
+      channelRef.current?.send({
+        type: 'broadcast',
+        event: 'message_unsent',
+        payload: {
+          id: target.id,
+          unsent_at: updated.unsent_at,
+          sender_id: currentUser.id,
+          receiver_id: otherUser.id,
+        },
+      });
+      window.dispatchEvent(new Event('messages-read'));
+      if (attachmentPath) {
+        supabase.storage.from('chat_attachments').remove([attachmentPath])
+          .catch((err) => console.warn('[chat] attachment cleanup failed:', err?.message));
+      }
+      setActionMessage(null);
+    } catch (err) {
+      console.error('Failed to unsend message:', err);
+      toast.error(t('chat.window.unsendErrorToast'));
+    } finally {
+      setMessageActionBusy(null);
+    }
+  };
+
+  const handleDeleteForMe = async () => {
+    const target = actionMessage;
+    if (!target || !canDeleteForMe(target) || messageActionBusy) return;
+    setMessageActionBusy('delete');
+    try {
+      const { data, error } = await supabase.rpc('delete_message_for_me', { p_message_id: target.id });
+      if (error) throw error;
+      const updated = Array.isArray(data) ? data[0] : data;
+      if (!updated) throw new Error('Message could not be deleted');
+      setMessages(prev => applyDeleteForMeToMessages(prev, target.id, currentUser.id));
+      window.dispatchEvent(new Event('messages-read'));
+      setActionMessage(null);
+    } catch (err) {
+      console.error('Failed to delete message for user:', err);
+      toast.error(t('chat.window.deleteForMeErrorToast'));
+    } finally {
+      setMessageActionBusy(null);
+    }
+  };
 
   const handleJumpToMessage = (messageId) => {
     if (isMobileScreen) {
@@ -435,7 +567,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
 
   useEffect(() => {
     if (!isScrolledUp) scrollToBottom();
-  }, [messages.length, isTyping]);
+  }, [visibleMessages.length, isTyping]);
 
   const refreshCallRecords = useCallback(async () => {
     if (!currentUser?.id || !otherUser?.id) return;
@@ -527,6 +659,9 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
     const onMessageUpdate = (payload) => {
       if (!involvesMe(payload.new)) return;
       setMessages(prev => prev.map(m => m.id === payload.new.id ? { ...payload.new, status: payload.new.is_read ? 'read' : 'sent' } : m));
+      if (payload.new.unsent_at) {
+        setActionMessage(curr => (curr?.id === payload.new.id ? payload.new : curr));
+      }
     };
 
     channel
@@ -563,6 +698,17 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
           setTimeout(scrollToBottom, 50);
         }
       })
+      .on('broadcast', { event: 'message_unsent' }, (payload) => {
+        const { id, unsent_at, sender_id, receiver_id } = payload.payload || {};
+        if (!id) return;
+        if (
+          (sender_id === currentUser.id && receiver_id === otherUser.id) ||
+          (sender_id === otherUser.id && receiver_id === currentUser.id)
+        ) {
+          setMessages(prev => applyUnsendToMessages(prev, id, unsent_at));
+          setActionMessage(curr => (curr?.id === id ? { ...curr, unsent_at, content: '', message_type: 'text' } : curr));
+        }
+      })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
           await channel.track({ user_id: currentUser.id, online_at: new Date().toISOString() });
@@ -575,6 +721,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
   }, [currentUser, otherUser, refreshCallRecords]);
 
   const handleScroll = () => {
+    clearHoldTimers();
     if (!scrollRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
     setIsScrolledUp(scrollHeight - scrollTop - clientHeight > 100);
@@ -703,7 +850,8 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
 
   useEffect(() => {
     const pending = [];
-    messages.forEach(m => {
+    visibleMessages.forEach(m => {
+      if (isMessageUnsent(m)) return;
       const isMedia = m.message_type === 'image' || m.message_type === 'video' ||
         (m.content && /\.(jpg|jpeg|png|webp|gif|heic|mp4|webm|mov|ogg|3gp)(\?.*)?$/i.test(m.content.split('\n')[0]));
       if (!isMedia) return;
@@ -744,7 +892,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
       });
 
     return () => { cancelled = true; };
-  }, [messages, mediaUrls]);
+  }, [visibleMessages, mediaUrls]);
 
   useEffect(() => {
     if (callStatus === 'idle' || callStatus === 'connecting') {
@@ -1450,7 +1598,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                   <SpinnerGap className="w-8 h-8 text-link animate-spin mb-2" />
                   <p className="text-xs font-semibold">{t('chat.window.loadingMessages')}</p>
                 </div>
-              ) : messages.length === 0 ? (
+              ) : visibleMessages.length === 0 ? (
                 <div className="flex flex-col items-center justify-center text-center py-16 px-4">
                   <div className="neu-flat w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-3 text-link">
                     <ChatText className="w-7 h-7" />
@@ -1467,10 +1615,12 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                 </div>
               ) : (
                 <>
-                  {messages.map((msg, idx) => {
+                  {visibleMessages.map((msg, idx) => {
                     const isMe = msg.sender_id === currentUser.id;
-                    const prevMsg = messages[idx - 1];
-                    const nextMsg = messages[idx + 1];
+                    const unsent = isMessageUnsent(msg);
+                    const isHolding = holdingMessageId === msg.id;
+                    const prevMsg = visibleMessages[idx - 1];
+                    const nextMsg = visibleMessages[idx + 1];
                     const showDate = !prevMsg || new Date(msg.created_at).toDateString() !== new Date(prevMsg.created_at).toDateString();
                     const nextShowDate = Boolean(nextMsg && new Date(nextMsg.created_at).toDateString() !== new Date(msg.created_at).toDateString());
                     const sameGroupAsPrev = Boolean(prevMsg && prevMsg.sender_id === msg.sender_id && !showDate && (new Date(msg.created_at) - new Date(prevMsg.created_at) <= 5 * 60 * 1000));
@@ -1523,12 +1673,34 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                             </div>
                           )}
                           <div className={`max-w-[78%] sm:max-w-[68%] flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                            <div className={`px-3.5 py-2 relative ${bubbleRadius} ${
-                              isMe
-                                ? 'bg-primary text-white'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
-                            }`}>
-                              {(() => {
+                            <div
+                              data-testid={`message-bubble-${msg.id}`}
+                              onPointerDown={(e) => startMessageHold(msg, e)}
+                              onPointerMove={handleMessagePointerMove}
+                              onPointerUp={clearHoldTimers}
+                              onPointerLeave={clearHoldTimers}
+                              onPointerCancel={clearHoldTimers}
+                              onContextMenu={(e) => {
+                                if (isTouchHoldRef.current && canDeleteForMe(msg)) e.preventDefault();
+                              }}
+                              style={canDeleteForMe(msg) ? { WebkitTouchCallout: 'none' } : undefined}
+                              className={`px-3.5 py-2 relative ${bubbleRadius} transition-transform duration-150 ${
+                                isHolding ? 'scale-[0.97]' : ''
+                              } ${
+                                unsent
+                                  ? 'border border-slate-200/90 dark:border-slate-700 bg-transparent text-tertiary dark:text-tertiary'
+                                  : isMe
+                                  ? 'bg-primary text-white'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                              }`}
+                            >
+                              {unsent ? (
+                                <p className="text-sm italic leading-relaxed select-none">
+                                  {isMe
+                                    ? t('chat.window.youUnsent')
+                                    : t('chat.window.otherUnsent', { name: otherUser.name })}
+                                </p>
+                              ) : (() => {
                                 const isImage = msg.message_type === 'image' || (msg.content && /\.(jpg|jpeg|png|webp|gif|heic)(\?.*)?$/i.test(msg.content.split('\n')[0]));
                                 const isVideo = msg.message_type === 'video' || (msg.content && /\.(mp4|webm|mov|ogg|3gp)(\?.*)?$/i.test(msg.content.split('\n')[0]));
                                 if (isImage || isVideo) {
@@ -1543,7 +1715,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                                           <SpinnerGap className="w-5 h-5 animate-spin text-link" />
                                         </div>
                                         {caption && (
-                                          <p className="text-sm whitespace-pre-wrap leading-relaxed select-text font-medium px-1">
+                                          <p className="text-sm whitespace-pre-wrap leading-relaxed select-none sm:select-text font-medium px-1">
                                             {renderHighlightedText(caption, searchMessageTerm)}
                                           </p>
                                         )}
@@ -1558,7 +1730,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                                           <span>{t('chat.window.failedMedia')}</span>
                                         </div>
                                         {caption && (
-                                          <p className="text-sm whitespace-pre-wrap leading-relaxed select-text font-medium px-1">
+                                          <p className="text-sm whitespace-pre-wrap leading-relaxed select-none sm:select-text font-medium px-1">
                                             {renderHighlightedText(caption, searchMessageTerm)}
                                           </p>
                                         )}
@@ -1569,7 +1741,10 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                                     <div className="space-y-2 max-w-sm">
                                       {isImage ? (
                                         <div
-                                          onClick={() => setLightboxMedia({ url: mediaUrl, type: 'image' })}
+                                          onClick={() => {
+                                            if (Date.now() < suppressClickUntilRef.current) return;
+                                            setLightboxMedia({ url: mediaUrl, type: 'image' });
+                                          }}
                                           className="rounded-xl overflow-hidden cursor-pointer relative group bg-black/10 border border-white/20 shadow-sm"
                                         >
                                           <img
@@ -1595,7 +1770,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                                         </div>
                                       )}
                                       {caption && (
-                                        <p className="text-sm whitespace-pre-wrap leading-relaxed select-text font-medium px-1">
+                                        <p className="text-sm whitespace-pre-wrap leading-relaxed select-none sm:select-text font-medium px-1">
                                           {renderHighlightedText(caption, searchMessageTerm)}
                                         </p>
                                       )}
@@ -1603,9 +1778,9 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                                   );
                                 }
                                 const cleanedText = stripLeadingCallMarker(msg.content);
-                                return <p className="text-sm whitespace-pre-wrap leading-relaxed select-text">{renderHighlightedText(cleanedText, searchMessageTerm)}</p>;
+                                return <p className="text-sm whitespace-pre-wrap leading-relaxed select-none sm:select-text">{renderHighlightedText(cleanedText, searchMessageTerm)}</p>;
                               })()}
-                              {isCallMessage(msg) && (
+                              {!unsent && isCallMessage(msg) && (
                                 <CallBubbleAction
                                   msg={msg}
                                   record={msg.call_id ? callRecordsById[msg.call_id] : null}
@@ -1632,7 +1807,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                                 <span className="text-[11px] text-tertiary dark:text-tertiary font-medium tabular-nums">
                                   {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                 </span>
-                                {isMe && (
+                                {isMe && !unsent && (
                                   <span className="text-tertiary dark:text-tertiary">{statusIcon(msg)}</span>
                                 )}
                               </div>
@@ -1779,10 +1954,12 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
         {/* Option 1 Dossier: Desktop Slide-Over Sidebar & Mobile Slide-Up Bottom Sheet */}
         <AnimatePresence>
           {showProfilePanel && (() => {
-            const sharedMedia = messages.filter(m =>
-              m.message_type === 'image' ||
-              m.message_type === 'video' ||
-              (m.content && /\.(jpg|jpeg|png|webp|gif|heic|mp4|webm|mov|ogg|3gp)(\?.*)?$/i.test(m.content.split('\n')[0]))
+            const sharedMedia = visibleMessages.filter(m =>
+              !isMessageUnsent(m) && (
+                m.message_type === 'image' ||
+                m.message_type === 'video' ||
+                (m.content && /\.(jpg|jpeg|png|webp|gif|heic|mp4|webm|mov|ogg|3gp)(\?.*)?$/i.test(m.content.split('\n')[0]))
+              )
             );
             const partnerOnline = isUserOnline(otherUser.id);
             const profilePath =
@@ -2085,6 +2262,139 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
           })()}
         </AnimatePresence>
       </div>
+
+      {/* Messenger-Style Long-Press Message Action Popup */}
+      <AnimatePresence>
+        {actionMessage && (() => {
+          const actionIsMe = actionMessage.sender_id === currentUser?.id;
+          const actionUnsent = isMessageUnsent(actionMessage);
+          const allowUnsend = canUnsendMessage(actionMessage, currentUser?.id);
+          const lines = (actionMessage.content || '').split('\n');
+          const firstLine = lines[0] || '';
+          const caption = lines.slice(1).join('\n').trim();
+          const isImg = actionMessage.message_type === 'image' || /\.(jpg|jpeg|png|webp|gif|heic)(\?.*)?$/i.test(firstLine);
+          const isVid = actionMessage.message_type === 'video' || /\.(mp4|webm|mov|ogg|3gp)(\?.*)?$/i.test(firstLine);
+          const previewText = actionUnsent
+            ? (actionIsMe ? t('chat.window.youUnsent') : t('chat.window.otherUnsent', { name: otherUser.name }))
+            : isImg
+            ? (caption || t('chat.list.photoShared'))
+            : isVid
+            ? (caption || t('chat.list.videoShared'))
+            : stripLeadingCallMarker(actionMessage.content);
+
+          return (
+            <motion.div
+              data-testid="message-action-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              onClick={() => !messageActionBusy && setActionMessage(null)}
+              className="fixed inset-0 z-overlay bg-slate-950/60 backdrop-blur-[4px] flex flex-col items-center justify-end sm:justify-center p-4"
+              style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom, 0px))' }}
+            >
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-label={allowUnsend ? t('chat.window.removeMenuTitle') : t('chat.window.messageOptionsTitle')}
+                initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 14, scale: 0.96 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-sm flex flex-col gap-2.5"
+              >
+                {/* Floating held-message bubble preview */}
+                <div className={`flex ${actionIsMe ? 'justify-end' : 'justify-start'} px-1`}>
+                  <div className={`max-w-[85%] px-3.5 py-2 rounded-[1.25rem] shadow-xl ${
+                    actionUnsent
+                      ? 'border border-white/30 bg-slate-900/75 text-slate-200 italic'
+                      : actionIsMe
+                      ? 'bg-primary text-white'
+                      : 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                  }`}>
+                    <p className="text-sm leading-relaxed line-clamp-3 break-words">{previewText}</p>
+                  </div>
+                </div>
+
+                {/* Action sheet card */}
+                <div className="rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-slate-200/70 dark:border-white/10">
+                    <p className="text-xs font-extrabold text-slate-500 dark:text-slate-400 text-center">
+                      {allowUnsend ? t('chat.window.removeMenuTitle') : t('chat.window.messageOptionsTitle')}
+                    </p>
+                  </div>
+
+                  {allowUnsend && (
+                    <button
+                      type="button"
+                      onClick={handleUnsendMessage}
+                      disabled={Boolean(messageActionBusy)}
+                      className="w-full px-4 py-3.5 flex items-start gap-3 text-left hover:bg-rose-50/70 dark:hover:bg-rose-500/10 active:bg-rose-100/70 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <span className="w-9 h-9 rounded-xl bg-rose-500/10 text-danger flex items-center justify-center shrink-0 mt-0.5">
+                        {messageActionBusy === 'unsend' ? (
+                          <SpinnerGap className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <ArrowCounterClockwise className="w-4 h-4" weight="bold" />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-extrabold text-danger leading-tight">
+                          {t('chat.window.unsendAction')}
+                        </span>
+                        <span className="block text-xs text-tertiary mt-0.5 leading-snug">
+                          {t('chat.window.unsendDesc')}
+                        </span>
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleDeleteForMe}
+                    disabled={Boolean(messageActionBusy)}
+                    className={`w-full px-4 py-3.5 flex items-start gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-700/50 active:bg-slate-100 dark:active:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50 ${
+                      allowUnsend ? 'border-t border-slate-200/70 dark:border-white/10' : ''
+                    }`}
+                  >
+                    <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                      allowUnsend
+                        ? 'bg-slate-100 dark:bg-slate-700/80 text-slate-700 dark:text-slate-200'
+                        : 'bg-rose-500/10 text-danger'
+                    }`}>
+                      {messageActionBusy === 'delete' ? (
+                        <SpinnerGap className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Trash className="w-4 h-4" weight="bold" />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className={`block text-sm font-extrabold leading-tight ${
+                        allowUnsend ? 'text-slate-900 dark:text-white' : 'text-danger'
+                      }`}>
+                        {t('chat.window.deleteForMeAction')}
+                      </span>
+                      <span className="block text-xs text-tertiary mt-0.5 leading-snug">
+                        {t('chat.window.deleteForMeDesc')}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => !messageActionBusy && setActionMessage(null)}
+                  disabled={Boolean(messageActionBusy)}
+                  className="w-full py-3 rounded-2xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200/80 dark:border-white/10 shadow-xl text-sm font-extrabold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {t('chat.window.cancelAction')}
+                </button>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
 
       {/* Lightbox Modal */}
       {lightboxMedia && (
