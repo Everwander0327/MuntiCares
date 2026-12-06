@@ -15,6 +15,10 @@
   }
 }
 
+html {
+  color-scheme: light;
+}
+
 html.dark,
 html.dark[data-color-theme] {
   color-scheme: dark;
@@ -1012,6 +1016,47 @@ select:focus {
 .dark .neu-input:focus-within {
   background: var(--neu-inset-focus-bg) !important;
   box-shadow: inset 4px 4px 8px rgba(0, 0, 0, 0.72), inset -3px -3px 7px rgb(var(--surface-dark-border-rgb) / 0.45) !important;
+}
+
+/* Override browser autofill tint so autofilled fields match the active theme surface */
+input:is(:autofill, :-webkit-autofill),
+textarea:is(:autofill, :-webkit-autofill),
+select:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 0 0 0 100vmax rgb(var(--surface-card-rgb));
+  -webkit-text-fill-color: rgb(var(--ink-rgb));
+  caret-color: rgb(var(--ink-rgb));
+}
+
+.dark input:is(:autofill, :-webkit-autofill),
+.dark textarea:is(:autofill, :-webkit-autofill),
+.dark select:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 0 0 0 100vmax rgb(var(--surface-dark-card-rgb));
+  -webkit-text-fill-color: rgb(var(--txt-dark-primary-rgb));
+  caret-color: rgb(var(--txt-dark-primary-rgb));
+}
+
+.neu-inset:is(:autofill, :-webkit-autofill),
+.neu-input:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 1px 2px 4px rgb(var(--ink-rgb) / 0.05), inset -1px -1px 3px rgba(255, 255, 255, 0.85), inset 0 0 0 100vmax rgb(var(--surface-subtle)) !important;
+  -webkit-text-fill-color: rgb(var(--ink-rgb));
+  caret-color: rgb(var(--ink-rgb));
+}
+
+.neu-inset:is(:autofill, :-webkit-autofill):focus,
+.neu-input:is(:autofill, :-webkit-autofill):focus {
+  box-shadow: inset 4px 4px 8px rgb(var(--ink-rgb) / 0.11), inset -3px -3px 7px rgba(255, 255, 255, 0.9), inset 0 0 0 100vmax var(--neu-inset-focus-bg) !important;
+}
+
+.dark .neu-inset:is(:autofill, :-webkit-autofill),
+.dark .neu-input:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 1px 2px 4px rgba(0, 0, 0, 0.5), inset -1px -1px 3px rgba(255, 255, 255, 0.03), inset 0 0 0 100vmax rgb(var(--primary-deep-rgb)) !important;
+  -webkit-text-fill-color: rgb(var(--txt-dark-primary-rgb));
+  caret-color: rgb(var(--txt-dark-primary-rgb));
+}
+
+.dark .neu-inset:is(:autofill, :-webkit-autofill):focus,
+.dark .neu-input:is(:autofill, :-webkit-autofill):focus {
+  box-shadow: inset 4px 4px 8px rgba(0, 0, 0, 0.72), inset -3px -3px 7px rgb(var(--surface-dark-border-rgb) / 0.45), inset 0 0 0 100vmax var(--neu-inset-focus-bg) !important;
 }
 
 /* Bare search field - no highlight on focus or click */
