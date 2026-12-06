@@ -149,7 +149,12 @@ vi.mock('../lib/callRecords', () => ({
   sendCallInvite: vi.fn(),
 }));
 
-const renderChat = async () => {
+const setViewportWidth = (width) => {
+  Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: width });
+};
+
+const renderChat = async (width = 390) => {
+  setViewportWidth(width);
   render(
     <MemoryRouter>
       <ChatWindow
@@ -164,7 +169,7 @@ const renderChat = async () => {
   });
 };
 
-describe('ChatWindow 1-second hold unsend & delete-for-me', () => {
+describe('ChatWindow unsend & delete-for-me (mobile hold + desktop 3-dots popover)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     Element.prototype.scrollIntoView = vi.fn();
@@ -174,10 +179,12 @@ describe('ChatWindow 1-second hold unsend & delete-for-me', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    setViewportWidth(1024);
   });
 
-  it('opens Unsend + Delete for me only after holding own message for 1 full second', async () => {
-    await renderChat();
+  it('hides the 3-dots trigger on mobile and opens the full-screen modal after a 1s hold', async () => {
+    await renderChat(390);
+    expect(screen.queryByTestId('message-more-btn-msg-own')).not.toBeInTheDocument();
     const ownBubble = screen.getByTestId('message-bubble-msg-own');
 
     fireEvent.pointerDown(ownBubble, { button: 0, clientX: 50, clientY: 50, pointerType: 'touch' });
@@ -185,13 +192,14 @@ describe('ChatWindow 1-second hold unsend & delete-for-me', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     act(() => { vi.advanceTimersByTime(100); });
+    expect(screen.getByTestId('message-action-backdrop')).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Unsend/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Delete for me/i })).toBeInTheDocument();
   });
 
-  it('cancels the popup when released early or dragged while scrolling', async () => {
-    await renderChat();
+  it('cancels the mobile popup when released early or dragged while scrolling', async () => {
+    await renderChat(390);
     const ownBubble = screen.getByTestId('message-bubble-msg-own');
 
     fireEvent.pointerDown(ownBubble, { button: 0, clientX: 50, clientY: 50, pointerType: 'touch' });
@@ -201,8 +209,8 @@ describe('ChatWindow 1-second hold unsend & delete-for-me', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('shows only Delete for me (no Unsend) when holding the other person’s message', async () => {
-    await renderChat();
+  it('shows only Delete for me (no Unsend) when holding the other person’s message on mobile', async () => {
+    await renderChat(390);
     const peerBubble = screen.getByTestId('message-bubble-msg-peer');
 
     fireEvent.pointerDown(peerBubble, { button: 0, clientX: 50, clientY: 50, pointerType: 'touch' });
@@ -213,13 +221,13 @@ describe('ChatWindow 1-second hold unsend & delete-for-me', () => {
     expect(screen.getByRole('button', { name: /Delete for me/i })).toBeInTheDocument();
   });
 
-  it('unsends own message via RPC and shows the unsent placeholder', async () => {
+  it('unsends own message via RPC from mobile hold modal and shows the unsent placeholder', async () => {
     mockRpc.mockResolvedValueOnce({
       data: [{ ...mockMessages[0], content: '', unsent_at: '2026-12-06T05:05:00.000Z', is_read: true }],
       error: null,
     });
 
-    await renderChat();
+    await renderChat(390);
     fireEvent.pointerDown(screen.getByTestId('message-bubble-msg-own'), { button: 0, clientX: 10, clientY: 10 });
     act(() => { vi.advanceTimersByTime(1000); });
 
@@ -233,13 +241,13 @@ describe('ChatWindow 1-second hold unsend & delete-for-me', () => {
     expect(screen.getByTestId('message-bubble-msg-own')).not.toHaveTextContent('My test message');
   });
 
-  it('deletes a message for the current user via RPC and hides it from the feed', async () => {
+  it('deletes a message for the current user via RPC from mobile hold modal and hides it', async () => {
     mockRpc.mockResolvedValueOnce({
       data: [{ ...mockMessages[1], deleted_for: ['u1'] }],
       error: null,
     });
 
-    await renderChat();
+    await renderChat(390);
     fireEvent.pointerDown(screen.getByTestId('message-bubble-msg-peer'), { button: 0, clientX: 10, clientY: 10 });
     act(() => { vi.advanceTimersByTime(1000); });
 
@@ -251,5 +259,51 @@ describe('ChatWindow 1-second hold unsend & delete-for-me', () => {
     expect(mockRpc).toHaveBeenCalledWith('delete_message_for_me', { p_message_id: 'msg-peer' });
     expect(screen.queryByTestId('message-bubble-msg-peer')).not.toBeInTheDocument();
     expect(screen.getByTestId('message-bubble-msg-own')).toHaveTextContent('My test message');
+  });
+
+  it('shows 3-dots trigger on desktop, opens anchored popover without full-screen blur, and unsends own message', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [{ ...mockMessages[0], content: '', unsent_at: '2026-12-06T05:05:00.000Z', is_read: true }],
+      error: null,
+    });
+
+    await renderChat(1280);
+    const moreBtn = screen.getByTestId('message-more-btn-msg-own');
+    expect(moreBtn).toBeInTheDocument();
+
+    fireEvent.click(moreBtn);
+    expect(screen.queryByTestId('message-action-backdrop')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Unsend/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Delete for me/i })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Unsend/i }));
+      await Promise.resolve();
+    });
+
+    expect(mockRpc).toHaveBeenCalledWith('unsend_message', { p_message_id: 'msg-own' });
+    expect(screen.getByTestId('message-bubble-msg-own')).toHaveTextContent('You unsent a message');
+  });
+
+  it('shows only Delete for me in desktop 3-dots popover for peer messages and hides message on click', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [{ ...mockMessages[1], deleted_for: ['u1'] }],
+      error: null,
+    });
+
+    await renderChat(1280);
+    fireEvent.click(screen.getByTestId('message-more-btn-msg-peer'));
+
+    expect(screen.queryByTestId('message-action-backdrop')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Unsend/i })).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Delete for me/i }));
+      await Promise.resolve();
+    });
+
+    expect(mockRpc).toHaveBeenCalledWith('delete_message_for_me', { p_message_id: 'msg-peer' });
+    expect(screen.queryByTestId('message-bubble-msg-peer')).not.toBeInTheDocument();
   });
 });

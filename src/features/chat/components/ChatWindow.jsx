@@ -27,7 +27,9 @@ import {
   ChatText,
   MagnifyingGlass,
   Trash,
+  DotsThreeVertical,
 } from '@phosphor-icons/react';
+import * as Popover from '@radix-ui/react-popover';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useCalls } from '@/contexts/CallContext';
 import { usePresence } from '@/contexts/PresenceContext';
@@ -260,7 +262,13 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
 
   useEffect(() => {
     const handleResize = () => {
-      setIsMobileScreen(window.innerWidth < 1024);
+      const mobile = window.innerWidth < 1024;
+      setIsMobileScreen(mobile);
+      if (mobile) {
+        setDesktopMenuMessageId(null);
+      } else {
+        setActionMessage(null);
+      }
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
@@ -270,6 +278,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
   const [searchMessageTerm, setSearchMessageTerm] = useState('');
   const [highlightedMessageId, setHighlightedMessageId] = useState(null);
   const [actionMessage, setActionMessage] = useState(null);
+  const [desktopMenuMessageId, setDesktopMenuMessageId] = useState(null);
   const [holdingMessageId, setHoldingMessageId] = useState(null);
   const [messageActionBusy, setMessageActionBusy] = useState(null);
   const holdTimerRef = useRef(null);
@@ -314,6 +323,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
 
   const startMessageHold = useCallback((msg, e) => {
     if (!canDeleteForMe(msg)) return;
+    if (!isMobileScreen && e.pointerType === 'mouse') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     clearHoldTimers();
     isTouchHoldRef.current = e.pointerType !== 'mouse';
@@ -327,9 +337,13 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
       setHoldingMessageId(null);
       holdStartPosRef.current = null;
       navigator.vibrate?.(15);
-      setActionMessage(msg);
+      if (isMobileScreen) {
+        setActionMessage(msg);
+      } else {
+        setDesktopMenuMessageId(msg.id);
+      }
     }, HOLD_DURATION_MS);
-  }, [clearHoldTimers]);
+  }, [clearHoldTimers, isMobileScreen]);
 
   const handleMessagePointerMove = useCallback((e) => {
     if (!holdStartPosRef.current) return;
@@ -340,8 +354,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
     }
   }, [clearHoldTimers]);
 
-  const handleUnsendMessage = async () => {
-    const target = actionMessage;
+  const handleUnsendMessage = async (target = actionMessage) => {
     if (!target || !canUnsendMessage(target, currentUser?.id) || messageActionBusy) return;
     const attachmentPath = getMessageAttachmentPath(target);
     setMessageActionBusy('unsend');
@@ -367,6 +380,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
           .catch((err) => console.warn('[chat] attachment cleanup failed:', err?.message));
       }
       setActionMessage(null);
+      setDesktopMenuMessageId(null);
     } catch (err) {
       console.error('Failed to unsend message:', err);
       toast.error(t('chat.window.unsendErrorToast'));
@@ -375,8 +389,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
     }
   };
 
-  const handleDeleteForMe = async () => {
-    const target = actionMessage;
+  const handleDeleteForMe = async (target = actionMessage) => {
     if (!target || !canDeleteForMe(target) || messageActionBusy) return;
     setMessageActionBusy('delete');
     try {
@@ -387,6 +400,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
       setMessages(prev => applyDeleteForMeToMessages(prev, target.id, currentUser.id));
       window.dispatchEvent(new Event('messages-read'));
       setActionMessage(null);
+      setDesktopMenuMessageId(null);
     } catch (err) {
       console.error('Failed to delete message for user:', err);
       toast.error(t('chat.window.deleteForMeErrorToast'));
@@ -1657,7 +1671,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                           id={`msg-${msg.id}`}
                           initial={{ opacity: 0, y: 6 }}
                           animate={{ opacity: 1, y: 0 }}
-                          className={`flex ${isMe ? 'justify-end' : 'justify-start'} ${sameGroupAsPrev ? 'mt-0.5' : 'mt-3'} transition-all duration-300 rounded-2xl ${
+                          className={`group/msg flex ${isMe ? 'justify-end' : 'justify-start'} ${sameGroupAsPrev ? 'mt-0.5' : 'mt-3'} transition-all duration-300 rounded-2xl ${
                             isHighlighted ? 'ring-4 ring-primary/60 bg-primary/10 p-1.5 -m-1.5 shadow-lg' : ''
                           }`}
                         >
@@ -1673,27 +1687,128 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                             </div>
                           )}
                           <div className={`max-w-[78%] sm:max-w-[68%] flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                            <div
-                              data-testid={`message-bubble-${msg.id}`}
-                              onPointerDown={(e) => startMessageHold(msg, e)}
-                              onPointerMove={handleMessagePointerMove}
-                              onPointerUp={clearHoldTimers}
-                              onPointerLeave={clearHoldTimers}
-                              onPointerCancel={clearHoldTimers}
-                              onContextMenu={(e) => {
-                                if (isTouchHoldRef.current && canDeleteForMe(msg)) e.preventDefault();
-                              }}
-                              style={canDeleteForMe(msg) ? { WebkitTouchCallout: 'none' } : undefined}
-                              className={`px-3.5 py-2 relative ${bubbleRadius} transition-transform duration-150 ${
-                                isHolding ? 'scale-[0.97]' : ''
-                              } ${
-                                unsent
-                                  ? 'border border-slate-200/90 dark:border-slate-700 bg-transparent text-tertiary dark:text-tertiary'
-                                  : isMe
-                                  ? 'bg-primary text-white'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
-                              }`}
-                            >
+                            <div className={`flex items-center gap-1.5 max-w-full ${isMe ? 'flex-row' : 'flex-row-reverse'}`}>
+                              {!isMobileScreen && canDeleteForMe(msg) && (() => {
+                                const allowUnsend = canUnsendMessage(msg, currentUser?.id);
+                                const isMenuOpen = desktopMenuMessageId === msg.id;
+                                return (
+                                  <Popover.Root
+                                    open={isMenuOpen}
+                                    onOpenChange={(open) => {
+                                      if (messageActionBusy) return;
+                                      setDesktopMenuMessageId(open ? msg.id : null);
+                                    }}
+                                  >
+                                    <Popover.Trigger asChild>
+                                      <button
+                                        type="button"
+                                        data-testid={`message-more-btn-${msg.id}`}
+                                        aria-label={t('chat.window.messageOptionsTitle')}
+                                        title={t('chat.window.messageOptionsTitle')}
+                                        className={`hidden lg:inline-flex w-7 h-7 rounded-full items-center justify-center shrink-0 text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-opacity cursor-pointer focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
+                                          isMenuOpen
+                                            ? 'opacity-100 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                                            : 'opacity-0 group-hover/msg:opacity-100'
+                                        }`}
+                                      >
+                                        <DotsThreeVertical className="w-4 h-4" weight="bold" />
+                                      </button>
+                                    </Popover.Trigger>
+                                    <Popover.Portal>
+                                      <Popover.Content
+                                        side="top"
+                                        align={isMe ? 'end' : 'start'}
+                                        sideOffset={6}
+                                        collisionPadding={12}
+                                        aria-label={allowUnsend ? t('chat.window.removeMenuTitle') : t('chat.window.messageOptionsTitle')}
+                                        onEscapeKeyDown={(e) => {
+                                          if (messageActionBusy) e.preventDefault();
+                                        }}
+                                        onPointerDownOutside={(e) => {
+                                          if (messageActionBusy) e.preventDefault();
+                                        }}
+                                        className="z-popover w-64 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-white/10 shadow-xl overflow-hidden outline-none"
+                                      >
+                                        {allowUnsend && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleUnsendMessage(msg)}
+                                            disabled={Boolean(messageActionBusy)}
+                                            className="w-full px-3 py-2.5 flex items-start gap-2.5 text-left hover:bg-rose-50/80 dark:hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-50"
+                                          >
+                                            <span className="w-7 h-7 rounded-lg bg-rose-500/10 text-danger flex items-center justify-center shrink-0 mt-0.5">
+                                              {messageActionBusy === 'unsend' ? (
+                                                <SpinnerGap className="w-3.5 h-3.5 animate-spin" />
+                                              ) : (
+                                                <ArrowCounterClockwise className="w-3.5 h-3.5" weight="bold" />
+                                              )}
+                                            </span>
+                                            <span className="min-w-0 flex-1">
+                                              <span className="block text-[13px] font-extrabold text-danger leading-tight">
+                                                {t('chat.window.unsendAction')}
+                                              </span>
+                                              <span className="block text-[11px] text-tertiary mt-0.5 leading-snug">
+                                                {t('chat.window.unsendDesc')}
+                                              </span>
+                                            </span>
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteForMe(msg)}
+                                          disabled={Boolean(messageActionBusy)}
+                                          className={`w-full px-3 py-2.5 flex items-start gap-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors cursor-pointer disabled:opacity-50 ${
+                                            allowUnsend ? 'border-t border-slate-200/70 dark:border-white/10' : ''
+                                          }`}
+                                        >
+                                          <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                                            allowUnsend
+                                              ? 'bg-slate-100 dark:bg-slate-700/80 text-slate-700 dark:text-slate-200'
+                                              : 'bg-rose-500/10 text-danger'
+                                          }`}>
+                                            {messageActionBusy === 'delete' ? (
+                                              <SpinnerGap className="w-3.5 h-3.5 animate-spin" />
+                                            ) : (
+                                              <Trash className="w-3.5 h-3.5" weight="bold" />
+                                            )}
+                                          </span>
+                                          <span className="min-w-0 flex-1">
+                                            <span className={`block text-[13px] font-extrabold leading-tight ${
+                                              allowUnsend ? 'text-slate-900 dark:text-white' : 'text-danger'
+                                            }`}>
+                                              {t('chat.window.deleteForMeAction')}
+                                            </span>
+                                            <span className="block text-[11px] text-tertiary mt-0.5 leading-snug">
+                                              {t('chat.window.deleteForMeDesc')}
+                                            </span>
+                                          </span>
+                                        </button>
+                                      </Popover.Content>
+                                    </Popover.Portal>
+                                  </Popover.Root>
+                                );
+                              })()}
+                              <div
+                                data-testid={`message-bubble-${msg.id}`}
+                                onPointerDown={(e) => startMessageHold(msg, e)}
+                                onPointerMove={handleMessagePointerMove}
+                                onPointerUp={clearHoldTimers}
+                                onPointerLeave={clearHoldTimers}
+                                onPointerCancel={clearHoldTimers}
+                                onContextMenu={(e) => {
+                                  if (isTouchHoldRef.current && canDeleteForMe(msg)) e.preventDefault();
+                                }}
+                                style={canDeleteForMe(msg) ? { WebkitTouchCallout: 'none' } : undefined}
+                                className={`min-w-0 px-3.5 py-2 relative ${bubbleRadius} transition-transform duration-150 ${
+                                  isHolding ? 'scale-[0.97]' : ''
+                                } ${
+                                  unsent
+                                    ? 'border border-slate-200/90 dark:border-slate-700 bg-transparent text-tertiary dark:text-tertiary'
+                                    : isMe
+                                    ? 'bg-primary text-white'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                                }`}
+                              >
                               {unsent ? (
                                 <p className="text-sm italic leading-relaxed select-none">
                                   {isMe
@@ -1801,6 +1916,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                                   }}
                                 />
                               )}
+                              </div>
                             </div>
                             {showTime && (
                               <div className="flex items-center gap-1 mt-1 px-1">
@@ -2263,9 +2379,9 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
         </AnimatePresence>
       </div>
 
-      {/* Messenger-Style Long-Press Message Action Popup */}
+      {/* Mobile Messenger-Style Long-Press Message Action Popup */}
       <AnimatePresence>
-        {actionMessage && (() => {
+        {isMobileScreen && actionMessage && (() => {
           const actionIsMe = actionMessage.sender_id === currentUser?.id;
           const actionUnsent = isMessageUnsent(actionMessage);
           const allowUnsend = canUnsendMessage(actionMessage, currentUser?.id);
@@ -2328,7 +2444,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
                   {allowUnsend && (
                     <button
                       type="button"
-                      onClick={handleUnsendMessage}
+                      onClick={() => handleUnsendMessage()}
                       disabled={Boolean(messageActionBusy)}
                       className="w-full px-4 py-3.5 flex items-start gap-3 text-left hover:bg-rose-50/70 dark:hover:bg-rose-500/10 active:bg-rose-100/70 transition-colors cursor-pointer disabled:opacity-50"
                     >
@@ -2352,7 +2468,7 @@ const ChatWindow = ({ currentUser, otherUser, onBack, autoStartVideo, autoStartC
 
                   <button
                     type="button"
-                    onClick={handleDeleteForMe}
+                    onClick={() => handleDeleteForMe()}
                     disabled={Boolean(messageActionBusy)}
                     className={`w-full px-4 py-3.5 flex items-start gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-700/50 active:bg-slate-100 dark:active:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50 ${
                       allowUnsend ? 'border-t border-slate-200/70 dark:border-white/10' : ''
