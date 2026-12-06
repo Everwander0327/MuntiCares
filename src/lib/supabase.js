@@ -56,7 +56,10 @@ export const authStorage = {
     try {
       window.sessionStorage.removeItem(key);
       window.localStorage.removeItem(key);
-      window.sessionStorage.removeItem(SESSION_ONLY_KEY);
+      // GoTrue removes `<storageKey>-code-verifier` right before saving a session.
+      if (!key.endsWith('-code-verifier') && !key.endsWith('-user')) {
+        window.sessionStorage.removeItem(SESSION_ONLY_KEY);
+      }
     } catch {
       // Ignore storage errors in restricted contexts.
     }

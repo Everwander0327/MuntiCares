@@ -81,15 +81,13 @@ const AuthPage = () => {
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
   const redirectTarget = searchParams.get('redirect') || location.state?.from?.pathname;
-  const roleParam = searchParams.get('role');
 
-  const { user, login, register, setPassword } = useAuth();
-  const { language } = useLanguage();
+  const { user, login, register, setPassword, profileError, retryProfile, logout } = useAuth();
+  const { language, t } = useLanguage();
   const [signupEmail, setSignupEmail] = useState(null);
   const [mode, setMode] = useState(location.pathname === '/register' ? 'register' : 'login');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [role, setRole] = useState(roleParam === 'provider' ? 'provider' : 'patient');
   const [shake, setShake] = useState(false);
   const [error, setError] = useState(
     () =>
@@ -100,6 +98,7 @@ const AuthPage = () => {
   );
   const [loading, setLoading] = useState(false);
   const [postLoginDest, setPostLoginDest] = useState(null);
+  const [retryingProfile, setRetryingProfile] = useState(false);
   const [pendingSetPassword, setPendingSetPassword] = useState(null);
   const prefersReducedMotion = useReducedMotion();
   const isSubmittingLoginRef = useRef(false);
@@ -125,10 +124,6 @@ const AuthPage = () => {
 
   useEffect(() => {
     setMode(location.pathname === '/register' ? 'register' : 'login');
-    const nextRole = new URLSearchParams(location.search).get('role');
-    if (nextRole === 'provider' || nextRole === 'patient') {
-      setRole(nextRole);
-    }
     const urlError = parseAuthUrlError(location.search, location.hash, { lang: language });
     if (location.state?.error) {
       setError(getFriendlyErrorMessage(location.state.error, { lang: language, context: 'auth' }));
@@ -139,9 +134,7 @@ const AuthPage = () => {
 
   useEffect(() => {
     if (user?.role && !user.setup_pending && !isSubmittingLoginRef.current && !postLoginDest) {
-      navigate(resolveAuthDestination(user.role, redirectTarget), {
-        replace: Boolean(redirectTarget),
-      });
+      navigate(resolveAuthDestination(user.role, redirectTarget), { replace: true });
     }
   }, [user, navigate, redirectTarget, postLoginDest]);
 
@@ -200,10 +193,12 @@ const AuthPage = () => {
         toast('First-time login: please set your password.');
         return;
       }
-      if (res?.setup_pending) { isSubmittingLoginRef.current = false; return; }
+      if (res?.setup_pending || !res?.role) {
+        isSubmittingLoginRef.current = false;
+        return;
+      }
       toast.success('Signed in successfully!');
-      const destRole = res?.role || res?.user?.role || role;
-      setPostLoginDest(resolveAuthDestination(destRole, redirectTarget));
+      setPostLoginDest(resolveAuthDestination(res.role, redirectTarget));
     } catch (err) {
       isSubmittingLoginRef.current = false;
       const message = getFriendlyErrorMessage(err, { lang: language, context: 'login' });
@@ -474,7 +469,47 @@ const AuthPage = () => {
 
   const showSetup = Boolean(signupEmail || user?.setup_pending);
 
-  if (!showSetup && postLoginDest) {
+  if (!showSetup && user && !user.role && profileError) {
+    const handleRetryProfile = async () => {
+      setRetryingProfile(true);
+      try {
+        await retryProfile?.();
+      } finally {
+        setRetryingProfile(false);
+      }
+    };
+    return (
+      <div className="fixed inset-0 z-50 min-h-[100dvh] w-full flex items-center justify-center bg-surface-page px-4 py-8">
+        <div role="alert" className="neu-flat w-full max-w-md rounded-3xl border border-surface-border bg-surface-shell p-6 sm:p-8 text-center space-y-4">
+          <h1 className="font-display text-xl font-extrabold text-ink dark:text-txt-darkPrimary">
+            {t('common.error.title')}
+          </h1>
+          <p className="text-sm text-tertiary leading-relaxed">
+            {t('errors.generic.network')}
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={handleRetryProfile}
+              disabled={retryingProfile}
+              className="neu-btn-primary flex-1 min-h-11 rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-60 cursor-pointer"
+            >
+              {retryingProfile ? t('common.actions.loading') : t('common.actions.retry')}
+            </button>
+            <button
+              type="button"
+              onClick={() => logout?.()}
+              className="neu-btn flex-1 min-h-11 rounded-xl px-4 py-2.5 text-sm font-bold text-tertiary cursor-pointer"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!showSetup && (postLoginDest || (user && (!user.role || !user.setup_pending)))) {
     return (
       <div className="fixed inset-0 z-50 min-h-[100dvh] w-full flex flex-col items-center justify-center bg-surface-page px-4 text-center">
         <motion.div
@@ -483,7 +518,7 @@ const AuthPage = () => {
           transition={{ duration: prefersReducedMotion ? 0 : 0.25, ease: FLUID }}
           className="flex flex-col items-center gap-4 max-w-sm"
         >
-          <BrandLoader size={84} loop={false} label="Opening your MuntiCares portal" />
+          <BrandLoader size={84} loop={!postLoginDest} label="Opening your MuntiCares portal" />
           <div className="space-y-1">
             <h1 className="font-display text-xl sm:text-2xl font-extrabold text-ink dark:text-txt-darkPrimary tracking-tight">
               Opening your portal

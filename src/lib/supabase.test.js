@@ -48,6 +48,15 @@ describe('authStorage remember-me persistence', () => {
     expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
+  it('keeps session-only mode when GoTrue clears the code verifier before saving a session', () => {
+    setAuthPersistence(false);
+    authStorage.removeItem(`${TOKEN_KEY}-code-verifier`);
+    authStorage.setItem(TOKEN_KEY, 'tok-session');
+
+    expect(window.sessionStorage.getItem(TOKEN_KEY)).toBe('tok-session');
+    expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull();
+  });
+
   it('clears both storages and resets session-only mode on removeItem', () => {
     setAuthPersistence(false);
     authStorage.setItem(TOKEN_KEY, 'tok-session');

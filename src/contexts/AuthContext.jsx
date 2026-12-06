@@ -43,51 +43,85 @@ export const AuthProvider = ({ children }) => {
   const [authInitialized, setAuthInitialized] = useState(false);
   const [profileError, setProfileError] = useState(false);
   const sessionRef = useRef(null);
+  const inFlightProfileRef = useRef({ id: null, promise: null });
 
-  const fetchUserProfile = useCallback(async (authUser) => {
+  const fetchUserProfile = useCallback(async (authUser, { force = false } = {}) => {
     if (!authUser?.id) return null;
-    try {
-      const { data: profile, error } = await supabase
-        .from('users')
-        .select('id, email, full_name, role, avatar_url, is_banned')
-        .eq('id', authUser.id)
-        .maybeSingle();
+    if (!force && inFlightProfileRef.current.id === authUser.id && inFlightProfileRef.current.promise) {
+      return inFlightProfileRef.current.promise;
+    }
 
-      if (error) {
-        console.warn('[auth] Failed to fetch user profile:', error.message);
+    const request = (async () => {
+      try {
+        const [
+          { data: profile, error },
+          { data: setupReady, error: setupError },
+          { data: passwordSet },
+          { data: roleSelected },
+        ] = await Promise.all([
+          supabase
+            .from('users')
+            .select('id, email, full_name, role, avatar_url, is_banned')
+            .eq('id', authUser.id)
+            .maybeSingle(),
+          supabase.rpc('account_setup_ready'),
+          supabase.rpc('account_setup_password_set'),
+          supabase.rpc('account_role_selected'),
+        ]);
+
+        if (error) {
+          console.warn('[auth] Failed to fetch user profile:', error.message);
+          setProfileError(true);
+          // Keep role unknown so ProtectedRoute/AuthPage show a retry/spinner instead of
+          // redirecting a provider into the patient dashboard on a transient outage.
+          return buildAuthUser(authUser, null, true);
+        }
+
+        if (profile?.is_banned) {
+          setProfileError(false);
+          await safeSignOut();
+          return null;
+        }
+
+        // The auth identity survives an admin "permanent delete" that only removed the
+        // public.users row. Fail closed: sign out rather than synthesizing a patient.
+        if (!profile) {
+          console.warn('[auth] No user profile found; signing out.');
+          setProfileError(false);
+          await safeSignOut();
+          return null;
+        }
+
+        if (setupError) {
+          console.warn('[auth] Failed to check account setup state:', setupError.message);
+          setProfileError(true);
+          return buildAuthUser(authUser, null, true);
+        }
+
+        // Role comes from the database only. auth.users.user_metadata is writable by
+        // the account owner through supabase.auth.updateUser(), so trusting it lets
+        // anyone grant themselves provider or admin UI.
+        setProfileError(false);
+        return {
+          ...buildAuthUser(authUser, profile),
+          setup_pending: setupReady !== true,
+          setup_password_set: passwordSet === true,
+          setup_role_selected: roleSelected === true,
+        };
+      } catch (e) {
+        console.warn('[auth] Exception fetching profile:', e);
         setProfileError(true);
-        // Keep role unknown so ProtectedRoute/AuthPage show a retry/spinner instead of
-        // redirecting a provider into the patient dashboard on a transient outage.
         return buildAuthUser(authUser, null, true);
       }
+    })();
 
-      if (profile?.is_banned) {
-        setProfileError(false);
-        await safeSignOut();
-        return null;
+    inFlightProfileRef.current = { id: authUser.id, promise: request };
+    try {
+      return await request;
+    } finally {
+      if (inFlightProfileRef.current.promise === request) {
+        inFlightProfileRef.current = { id: null, promise: null };
       }
-
-      // The auth identity survives an admin "permanent delete" that only removed the
-      // public.users row. Fail closed: sign out rather than synthesizing a patient.
-      if (!profile) {
-        console.warn('[auth] No user profile found; signing out.');
-        setProfileError(false);
-        await safeSignOut();
-        return null;
-      }
-
-      // Role comes from the database only. auth.users.user_metadata is writable by
-      // the account owner through supabase.auth.updateUser(), so trusting it lets
-      // anyone grant themselves provider or admin UI.
-      const { data: setupReady, error: setupError } = await supabase.rpc('account_setup_ready');
-      const { data: passwordSet } = await supabase.rpc('account_setup_password_set');
-      const { data: roleSelected } = await supabase.rpc('account_role_selected');
-      setProfileError(false);
-      return { ...buildAuthUser(authUser, profile), setup_pending: Boolean(setupError) || setupReady !== true, setup_password_set: passwordSet === true, setup_role_selected: roleSelected === true };
-    } catch (e) {
-      console.warn('[auth] Exception fetching profile:', e);
-      setProfileError(true);
-      return buildAuthUser(authUser, null, true);
     }
   }, []);
 
@@ -114,7 +148,7 @@ export const AuthProvider = ({ children }) => {
             avatar_url: session.user.user_metadata?.avatar_url || '',
             is_banned: false,
           };
-          setUser((prev) => prev || quickUser);
+          setUser((prev) => (prev?.id === session.user.id ? prev : quickUser));
           setAuthInitialized(true);
 
           const sessionAtFetch = session;
@@ -128,7 +162,11 @@ export const AuthProvider = ({ children }) => {
             if (!isMounted) return;
             if (sessionRef.current?.user?.id !== sessionAtFetch.user.id) return;
             // null means the account is banned and has just been signed out.
-            setUser(profile || null);
+            // Never let a transient background error clobber an already-confirmed profile.
+            setUser((prev) => {
+              if (profile && !profile.role && prev?.id === profile.id && prev?.role) return prev;
+              return profile || null;
+            });
           }, 0);
         } else {
           setProfileError(false);
@@ -165,6 +203,7 @@ export const AuthProvider = ({ children }) => {
       throw Object.assign(new Error(getFriendlyErrorMessage(error, { context: 'login' })), { code });
     }
 
+    sessionRef.current = data.session || sessionRef.current;
     const profile = await fetchUserProfile(data.user);
     if (!profile) {
       throw new Error(getFriendlyErrorMessage(null, { fallbackKey: 'auth.errors.accountUnavailable' }));
@@ -248,7 +287,7 @@ export const AuthProvider = ({ children }) => {
         { code: 'session_expired' }
       );
     }
-    const profile = await fetchUserProfile(current);
+    const profile = await fetchUserProfile(current, { force: true });
     if (sessionRef.current?.user?.id === current.id) setUser(profile);
     return profile;
   }, [fetchUserProfile]);
@@ -258,7 +297,7 @@ export const AuthProvider = ({ children }) => {
     if (!authUser) {
       return refreshUser().catch(() => null);
     }
-    const profile = await fetchUserProfile(authUser);
+    const profile = await fetchUserProfile(authUser, { force: true });
     if (sessionRef.current?.user?.id === authUser.id) {
       setUser(profile || null);
     }
